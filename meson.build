@@ -1,0 +1,106 @@
+project('obwl-de', 'c',
+  version: '0.1.0',
+  license: 'GPL-2.0-or-later',
+  default_options: [
+    'c_std=c17',
+    'warning_level=2',
+    'buildtype=debugoptimized',
+  ],
+)
+
+cc = meson.get_compiler('c')
+
+# shared flags for all components
+add_project_arguments([
+  '-D_GNU_SOURCE',
+  '-DOBWL_VERSION="' + meson.project_version() + '"',
+], language: 'c')
+
+# suppress a couple of warnings we don't care about in vendored code
+add_project_arguments([
+  '-Wno-unused-parameter',
+  '-Wno-missing-field-initializers',
+], language: 'c')
+
+# required deps - build fails without these
+dep_gtk4   = dependency('gtk4', version: '>= 4.10')
+dep_wayland_client = dependency('wayland-client')
+dep_wayland_protocols = dependency('wayland-protocols')
+dep_xkbcommon = dependency('xkbcommon')
+dep_gio    = dependency('gio-2.0')
+dep_gio_unix = dependency('gio-unix-2.0')
+
+# gtk4-layer-shell - panels/notifications/launcher live here
+# required: get_option('layer_shell') allows building without it for CI/testing
+dep_layer_shell = dependency('gtk4-layer-shell-0',
+  version: '>= 1.0',
+  required: get_option('layer_shell'),
+)
+if not dep_layer_shell.found()
+  warning('gtk4-layer-shell not found - install with: sudo pacman -S gtk4-layer-shell')
+  warning('Panel, launcher, wallpaper, notify, osd, idle, and lock will NOT be built')
+endif
+
+# optional but expected at runtime
+dep_libnm  = dependency('libnm',  required: false)  # network applet
+dep_libpulse = dependency('libpulse', required: false)  # volume applet
+dep_polkit_agent = dependency('polkit-agent-1', required: get_option('polkit'))
+dep_polkit_gobject = dependency('polkit-gobject-1', required: get_option('polkit'))
+
+# wayland protocol scanner - generates C from .xml
+wayland_scanner = find_program('wayland-scanner')
+wayland_protocols_dir = dep_wayland_protocols.get_variable('pkgdatadir')
+
+# helper to generate protocol bindings
+# usage: wl_proto('ext-idle-notify', 'staging/ext-idle-notify/ext-idle-notify-v1.xml')
+# returns [client_header, client_source]
+proto_dir = meson.current_source_dir() / 'src' / 'proto'
+
+subdir('third_party/tomlc99')
+subdir('src/common')
+subdir('src/obwl-session')
+subdir('src/obwl-session-children')
+subdir('src/obwl-settings')  # no layer-shell needed
+
+# these all need gtk4-layer-shell
+if dep_layer_shell.found()
+  subdir('src/obwl-wallpaper')
+  subdir('src/obwl-panel')
+  subdir('src/obwl-launcher')
+  subdir('src/obwl-notify')
+  subdir('src/obwl-osd')
+  subdir('src/obwl-idle')
+  subdir('src/obwl-lock')
+  subdir('src/obwl-polkit')
+endif
+
+# install data files
+install_data(
+  'data/default-config/labwc/rc.xml',
+  'data/default-config/labwc/menu.xml',
+  'data/default-config/labwc/autostart',
+  'data/default-config/labwc/environment',
+  install_dir: get_option('datadir') / 'obwl/default-config/labwc',
+)
+install_data(
+  'data/default-config/obwl/panel.toml',
+  'data/default-config/obwl/theme.toml',
+  'data/default-config/obwl/keybinds.toml',
+  install_dir: get_option('datadir') / 'obwl/default-config/obwl',
+)
+install_data(
+  'data/default-config/fontconfig/99-obwl-rendering.conf',
+  install_dir: get_option('datadir') / 'obwl/default-config/fontconfig',
+)
+install_data(
+  'data/themes/obwl-dark/openbox-3/themerc',
+  install_dir: get_option('datadir') / 'themes/obwl-dark/openbox-3',
+)
+install_data(
+  'data/themes/obwl-light/openbox-3/themerc',
+  install_dir: get_option('datadir') / 'themes/obwl-light/openbox-3',
+)
+install_data(
+  'packaging/obwl.desktop',
+  install_dir: get_option('datadir') / 'wayland-sessions',
+)

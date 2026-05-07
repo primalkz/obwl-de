@@ -1,0 +1,16 @@
+option('layer_shell',
+  type: 'feature',
+  value: 'auto',
+  description: 'Require gtk4-layer-shell (disable to build session/settings without shell components)',
+)
+
+option('polkit',
+  type: 'feature',
+  value: 'auto',
+  description: 'Build the polkit authentication agent',
+)
+option('vulkan',
+  type: 'boolean',
+  value: false,
+  description: 'Probe WLR_RENDERER=vulkan at session start (requires vulkan driver)',
+)

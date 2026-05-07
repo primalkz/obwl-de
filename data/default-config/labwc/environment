@@ -1,0 +1,23 @@
+# environment vars set before labwc and all children start.
+# format is KEY=VALUE, no shell expansion.
+
+# gpu acceleration for all gtk4 components - ngl is the opengl renderer
+GSK_RENDERER=ngl
+
+# make gtk apps use xdg-desktop-portal for file pickers, screenshots, etc.
+GTK_USE_PORTAL=1
+
+# cursor theme - should match whatever you have installed
+XCURSOR_THEME=Adwaita
+XCURSOR_SIZE=24
+
+# wayland native everywhere
+GDK_BACKEND=wayland
+QT_QPA_PLATFORM=wayland;xcb
+QT_WAYLAND_DECORATION=adwaita
+MOZ_ENABLE_WAYLAND=1
+CLUTTER_BACKEND=wayland
+SDL_VIDEODRIVER=wayland
+
+# java swing apps need this to work at all
+_JAVA_AWT_WM_NONREPARENTING=1

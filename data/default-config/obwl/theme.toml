@@ -1,0 +1,30 @@
+# obwl theme tokens
+# these feed both the GTK CSS generator and the labwc themerc
+
+[colors]
+# core palette
+accent   = "#3a7bd5"
+bg       = "#1e1e1e"
+bg2      = "#242424"
+bg3      = "#2e2e2e"
+surface  = "#383838"
+border   = "#3d3d3d"
+text     = "#e0e0e0"
+text_dim = "#909090"
+warning  = "#e6a817"
+error    = "#c0392b"
+
+[panel]
+background = "#1e1e1eed"   # alpha for slight transparency
+border     = "#3d3d3d"
+
+[typography]
+family       = "Inter"
+size         = 10
+mono_family  = "JetBrainsMono Nerd Font"
+mono_size    = 10
+
+[geometry]
+radius       = 8    # window corner radius
+panel_radius = 0    # usually 0 since the panel stretches full width
+gap          = 6    # gap between windows

@@ -1,0 +1,85 @@
+# obwl-dark openbox theme
+# these color values are matched to the GTK CSS in the panel
+# so decorations and shell look like one thing
+
+# window border width
+border.width: 1
+
+# padding inside titlebar
+padding.width: 6
+padding.height: 4
+
+# titlebar height (labwc uses this + font size)
+title.text.align: center
+
+# active window
+window.active.border.color: #3d3d3d
+window.active.title.bg: flat
+window.active.title.bg.color: #242424
+window.active.label.text.color: #e0e0e0
+window.active.label.bg: flat
+window.active.label.bg.color: #242424
+window.active.handle.bg: flat
+window.active.handle.bg.color: #1a1a1a
+window.active.grip.bg: flat
+window.active.grip.bg.color: #3d3d3d
+
+# inactive window - slightly dimmed
+window.inactive.border.color: #2a2a2a
+window.inactive.title.bg: flat
+window.inactive.title.bg.color: #1e1e1e
+window.inactive.label.text.color: #606060
+window.inactive.label.bg: flat
+window.inactive.label.bg.color: #1e1e1e
+window.inactive.handle.bg: flat
+window.inactive.handle.bg.color: #1a1a1a
+window.inactive.grip.bg: flat
+window.inactive.grip.bg.color: #2a2a2a
+
+# buttons (close, maximize, minimize)
+# flat squares - keeps it minimal
+window.active.button.unpressed.bg: flat
+window.active.button.unpressed.bg.color: #242424
+window.active.button.unpressed.image.color: #909090
+window.active.button.hover.bg: flat
+window.active.button.hover.bg.color: #383838
+window.active.button.hover.image.color: #e0e0e0
+window.active.button.pressed.bg: flat
+window.active.button.pressed.bg.color: #5a5a5a
+window.active.button.pressed.image.color: #ffffff
+
+# close button gets a red hover so you know what it does
+window.active.button.hover.bg.color: #b84040
+window.active.button.hover.image.color: #ffffff
+
+window.inactive.button.unpressed.bg: flat
+window.inactive.button.unpressed.bg.color: #1e1e1e
+window.inactive.button.unpressed.image.color: #4a4a4a
+
+# menu
+menu.border.color: #3d3d3d
+menu.border.width: 1
+menu.items.bg: flat
+menu.items.bg.color: #242424
+menu.items.text.color: #d0d0d0
+menu.items.disabled.text.color: #606060
+menu.items.active.bg: flat
+menu.items.active.bg.color: #3a7bd5
+menu.items.active.text.color: #ffffff
+menu.title.bg: flat
+menu.title.bg.color: #1a1a1a
+menu.title.text.color: #909090
+menu.separator.color: #3d3d3d
+menu.separator.padding.width: 2
+menu.separator.padding.height: 4
+
+# on-screen display (workspaces popup)
+osd.border.color: #3d3d3d
+osd.border.width: 1
+osd.bg: flat
+osd.bg.color: #242424
+osd.label.text.color: #e0e0e0
+osd.hilight.bg: flat
+osd.hilight.bg.color: #3a7bd5
+osd.unhilight.bg: flat
+osd.unhilight.bg.color: #383838

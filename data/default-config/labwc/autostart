@@ -1,0 +1,5 @@
+#!/bin/sh
+# labwc runs this script before any clients. runs inside the wayland session.
+
+# launch all the DE components through the supervisor
+exec obwl-session-children &

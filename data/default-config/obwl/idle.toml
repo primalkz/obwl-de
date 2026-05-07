@@ -1,0 +1,7 @@
+[idle]
+# seconds of inactivity before each action
+# set to 0 to disable that stage
+dim_sec     = 120    # dim screen overlay
+lock_sec    = 300    # lock the session
+dpms_sec    = 600    # turn off displays
+suspend_sec = 1800   # system suspend (30 min)

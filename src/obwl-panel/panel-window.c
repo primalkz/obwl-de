@@ -1,0 +1,214 @@
+#include "panel-window.h"
+#include "module.h"
+#include "../common/config.h"
+#include "../common/log.h"
+
+#include <string.h>
+
+struct PanelWindow {
+    GtkApplication *app;
+    GtkWindow      *win;
+
+    // the three layout zones
+    GtkWidget *box_start;
+    GtkWidget *box_center;
+    GtkWidget *box_end;
+    GtkWidget *box_main;
+
+    ObwlEdge edge;
+    int      size;
+    char     preset[32];
+};
+
+static const char PANEL_CSS[] =
+    "window.panel {"
+    "  background-color: alpha(#1e1e1e, 0.95);"
+    "  border-bottom: 1px solid #3d3d3d;"
+    "}"
+    "window.panel.bottom {"
+    "  border-bottom: none;"
+    "  border-top: 1px solid #3d3d3d;"
+    "}"
+    "window.panel.left, window.panel.right {"
+    "  border-bottom: none;"
+    "  border-right: 1px solid #3d3d3d;"
+    "}"
+    ".panel-box {"
+    "  padding: 2px 6px;"
+    "}"
+    ".panel-separator {"
+    "  min-width: 1px;"
+    "  min-height: 1px;"
+    "  background-color: alpha(#ffffff, 0.08);"
+    "  margin: 6px 2px;"
+    "}";
+
+static void load_css(GtkWindow *win) {
+    GtkCssProvider *css = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(css, PANEL_CSS);
+    gtk_style_context_add_provider_for_display(
+        gtk_widget_get_display(GTK_WIDGET(win)),
+        GTK_STYLE_PROVIDER(css),
+        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION
+    );
+    g_object_unref(css);
+}
+
+// build one section (start/center/end) from a toml array of module names
+static void populate_section(GtkWidget *box, toml_array_t *module_names,
+    toml_table_t *modules_cfg, GtkOrientation orient)
+{
+    if (!module_names) return;
+
+    int n = toml_array_nelem(module_names);
+    for (int i = 0; i < n; i++) {
+        toml_datum_t d = toml_string_at(module_names, i);
+        if (!d.ok) continue;
+
+        const ObwlModule *mod = module_find(d.u.s);
+        if (!mod) {
+            log_warn("unknown panel module: %s", d.u.s);
+            free(d.u.s);
+            continue;
+        }
+
+        // pass the [modules.name] subtable as options (can be NULL)
+        toml_table_t *opts = modules_cfg
+            ? toml_table_in(modules_cfg, d.u.s)
+            : NULL;
+
+        GtkWidget *widget = mod->build(orient, opts);
+        if (widget) {
+            gtk_widget_add_css_class(widget, "panel-module");
+            gtk_box_append(GTK_BOX(box), widget);
+        }
+
+        free(d.u.s);
+    }
+}
+
+static void clear_box(GtkWidget *box) {
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(box)) != NULL) {
+        gtk_box_remove(GTK_BOX(box), child);
+    }
+}
+
+static void build_layout(PanelWindow *p, toml_table_t *cfg) {
+    clear_box(p->box_start);
+    clear_box(p->box_center);
+    clear_box(p->box_end);
+
+    GtkOrientation orient = (p->edge == OBWL_EDGE_LEFT || p->edge == OBWL_EDGE_RIGHT)
+        ? GTK_ORIENTATION_VERTICAL
+        : GTK_ORIENTATION_HORIZONTAL;
+
+    // pick the right layout table based on preset
+    char layout_key[64];
+    snprintf(layout_key, sizeof(layout_key), "layout.%s", p->preset);
+
+    // tomlc99 doesn't support dotted keys directly, we get the nested table
+    toml_table_t *layouts = config_table(cfg, "layout");
+    toml_table_t *layout  = layouts ? toml_table_in(layouts, p->preset) : NULL;
+
+    if (!layout) {
+        log_warn("preset '%s' not found in panel.toml, falling back to mac", p->preset);
+        layout = layouts ? toml_table_in(layouts, "mac") : NULL;
+    }
+
+    toml_table_t *modules_cfg = config_table(cfg, "modules");
+
+    if (layout) {
+        populate_section(p->box_start,  toml_array_in(layout, "start"),  modules_cfg, orient);
+        populate_section(p->box_center, toml_array_in(layout, "center"), modules_cfg, orient);
+        populate_section(p->box_end,    toml_array_in(layout, "end"),    modules_cfg, orient);
+    }
+}
+
+PanelWindow *panel_window_new(GtkApplication *app) {
+    PanelWindow *p = g_new0(PanelWindow, 1);
+    p->app = app;
+
+    // load config
+    const char *cfg_file = config_path("panel.toml");
+    toml_table_t *cfg = config_load(cfg_file);
+
+    toml_table_t *panel_cfg = config_table(cfg, "panel");
+    p->edge = layer_edge_from_str(config_str(panel_cfg, "edge", "top"));
+    p->size = (int)config_int(panel_cfg, "size", 32);
+    snprintf(p->preset, sizeof(p->preset), "%s",
+        config_str(panel_cfg, "preset", "mac"));
+
+    // create window
+    p->win = GTK_WINDOW(gtk_application_window_new(app));
+    gtk_window_set_title(p->win, "obwl-panel");
+    gtk_widget_add_css_class(GTK_WIDGET(p->win), "panel");
+
+    // add edge class for CSS targeting
+    const char *edge_class[] = {"top", "bottom", "left", "right"};
+    gtk_widget_add_css_class(GTK_WIDGET(p->win), edge_class[p->edge]);
+
+    load_css(p->win);
+
+    // set up layer shell
+    layer_window_init(p->win, GTK_LAYER_SHELL_LAYER_TOP,
+        p->edge, p->size, p->size, "obwl-panel");
+    gtk_layer_set_keyboard_mode(p->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
+
+    // layout structure - three boxes inside an overlay for centering
+    GtkOrientation orient = (p->edge == OBWL_EDGE_LEFT || p->edge == OBWL_EDGE_RIGHT)
+        ? GTK_ORIENTATION_VERTICAL
+        : GTK_ORIENTATION_HORIZONTAL;
+
+    p->box_main   = gtk_center_box_new();
+    p->box_start  = gtk_box_new(orient, 4);
+    p->box_center = gtk_box_new(orient, 4);
+    p->box_end    = gtk_box_new(orient, 4);
+
+    gtk_widget_add_css_class(p->box_start,  "panel-box");
+    gtk_widget_add_css_class(p->box_center, "panel-box");
+    gtk_widget_add_css_class(p->box_end,    "panel-box");
+
+    gtk_center_box_set_start_widget( GTK_CENTER_BOX(p->box_main), p->box_start);
+    gtk_center_box_set_center_widget(GTK_CENTER_BOX(p->box_main), p->box_center);
+    gtk_center_box_set_end_widget(   GTK_CENTER_BOX(p->box_main), p->box_end);
+
+    gtk_window_set_child(p->win, p->box_main);
+
+    build_layout(p, cfg);
+    config_free(cfg);
+
+    gtk_window_present(p->win);
+    log_info("panel started on edge=%d size=%d preset=%s", p->edge, p->size, p->preset);
+
+    return p;
+}
+
+void panel_window_reload(PanelWindow *p) {
+    const char *cfg_file = config_path("panel.toml");
+    toml_table_t *cfg = config_load(cfg_file);
+
+    toml_table_t *panel_cfg = config_table(cfg, "panel");
+    ObwlEdge new_edge = layer_edge_from_str(config_str(panel_cfg, "edge", "top"));
+    int new_size = (int)config_int(panel_cfg, "size", 32);
+    const char *new_preset = config_str(panel_cfg, "preset", "mac");
+
+    if (new_edge != p->edge || new_size != p->size) {
+        p->edge = new_edge;
+        p->size = new_size;
+        layer_window_set_edge(p->win, p->edge, p->size);
+        gtk_layer_set_exclusive_zone(p->win, p->size);
+    }
+
+    snprintf(p->preset, sizeof(p->preset), "%s", new_preset);
+
+    build_layout(p, cfg);
+    config_free(cfg);
+
+    log_info("panel reloaded");
+}
+
+void panel_window_free(PanelWindow *p) {
+    gtk_window_destroy(p->win);
+    g_free(p);
+}

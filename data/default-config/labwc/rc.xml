@@ -1,0 +1,271 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<labwc_config>
+
+  <core>
+    <decoration>server</decoration>
+    <gap>6</gap>
+    <adaptiveSync>yes</adaptiveSync>
+    <reuseOutputMode>yes</reuseOutputMode>
+  </core>
+
+  <theme>
+    <name>obwl-dark</name>
+    <cornerRadius>8</cornerRadius>
+    <dropShadows>yes</dropShadows>
+    <font place="ActiveWindow">
+      <name>Inter</name>
+      <size>10</size>
+      <weight>medium</weight>
+      <slant>normal</slant>
+    </font>
+    <font place="InactiveWindow">
+      <name>Inter</name>
+      <size>10</size>
+      <weight>normal</weight>
+      <slant>normal</slant>
+    </font>
+    <font place="MenuItem">
+      <name>Inter</name>
+      <size>10</size>
+    </font>
+    <font place="OnScreenDisplay">
+      <name>Inter</name>
+      <size>12</size>
+      <weight>medium</weight>
+    </font>
+  </theme>
+
+  <focus>
+    <followMouse>no</followMouse>
+    <raiseOnFocus>yes</raiseOnFocus>
+    <focusDelay>0</focusDelay>
+  </focus>
+
+  <snapping>
+    <range>8</range>
+    <topMaximize>yes</topMaximize>
+    <overlay>
+      <enabled>yes</enabled>
+      <delay inner="500" outer="500" />
+    </overlay>
+  </snapping>
+
+  <placement>
+    <policy>cascade</policy>
+    <cascadeOffset x="24" y="24" />
+  </placement>
+
+  <resistance>
+    <screenEdgeStrength>20</screenEdgeStrength>
+    <windowEdgeStrength>20</windowEdgeStrength>
+  </resistance>
+
+  <windowRules>
+    <!-- dialogs and splash screens shouldn't get full decorations -->
+    <windowRule matchType="dialog">
+      <action name="MoveTo" x="center" y="center" />
+    </windowRule>
+    <!-- keep obwl shell components out of the window list -->
+    <windowRule app="obwl-panel">
+      <skipTaskbar>yes</skipTaskbar>
+    </windowRule>
+    <windowRule app="obwl-launcher">
+      <skipTaskbar>yes</skipTaskbar>
+    </windowRule>
+  </windowRules>
+
+  <keyboard>
+    <!-- window management -->
+    <keybind key="Super_L" action="None" />
+    <keybind key="A-F4">
+      <action name="Close" />
+    </keybind>
+    <keybind key="Super-q">
+      <action name="Close" />
+    </keybind>
+    <keybind key="A-Tab">
+      <action name="NextWindow">
+        <criteria name="*" />
+      </action>
+    </keybind>
+    <keybind key="A-Shift-Tab">
+      <action name="PreviousWindow">
+        <criteria name="*" />
+      </action>
+    </keybind>
+    <keybind key="Super-m">
+      <action name="ToggleMaximize" />
+    </keybind>
+    <keybind key="Super-h">
+      <action name="ToggleMinimize" />
+    </keybind>
+    <keybind key="Super-f">
+      <action name="ToggleFullscreen" />
+    </keybind>
+
+    <!-- obwl shell -->
+    <keybind key="Super-space">
+      <action name="Execute">
+        <command>obwl-launchctl toggle</command>
+      </action>
+    </keybind>
+    <keybind key="Super-l">
+      <action name="Execute">
+        <command>loginctl lock-session</command>
+      </action>
+    </keybind>
+
+    <!-- screenshots via grim+slurp -->
+    <keybind key="Print">
+      <action name="Execute">
+        <command>grim -g "$(slurp)" - | wl-copy</command>
+      </action>
+    </keybind>
+    <keybind key="Super-Print">
+      <action name="Execute">
+        <command>grim - | wl-copy</command>
+      </action>
+    </keybind>
+
+    <!-- media keys -->
+    <keybind key="XF86AudioRaiseVolume">
+      <action name="Execute">
+        <command>obwl-osd-tool volume +5</command>
+      </action>
+    </keybind>
+    <keybind key="XF86AudioLowerVolume">
+      <action name="Execute">
+        <command>obwl-osd-tool volume -5</command>
+      </action>
+    </keybind>
+    <keybind key="XF86AudioMute">
+      <action name="Execute">
+        <command>obwl-osd-tool mute</command>
+      </action>
+    </keybind>
+    <keybind key="XF86AudioMicMute">
+      <action name="Execute">
+        <command>obwl-osd-tool mic-mute</command>
+      </action>
+    </keybind>
+    <keybind key="XF86MonBrightnessUp">
+      <action name="Execute">
+        <command>obwl-osd-tool brightness +5</command>
+      </action>
+    </keybind>
+    <keybind key="XF86MonBrightnessDown">
+      <action name="Execute">
+        <command>obwl-osd-tool brightness -5</command>
+      </action>
+    </keybind>
+
+    <!-- workspace switching -->
+    <keybind key="Super-1">
+      <action name="GoToDesktop" to="1" />
+    </keybind>
+    <keybind key="Super-2">
+      <action name="GoToDesktop" to="2" />
+    </keybind>
+    <keybind key="Super-3">
+      <action name="GoToDesktop" to="3" />
+    </keybind>
+    <keybind key="Super-4">
+      <action name="GoToDesktop" to="4" />
+    </keybind>
+
+    <!-- window to workspace -->
+    <keybind key="Super-Shift-1">
+      <action name="SendToDesktop" to="1" />
+    </keybind>
+    <keybind key="Super-Shift-2">
+      <action name="SendToDesktop" to="2" />
+    </keybind>
+    <keybind key="Super-Shift-3">
+      <action name="SendToDesktop" to="3" />
+    </keybind>
+    <keybind key="Super-Shift-4">
+      <action name="SendToDesktop" to="4" />
+    </keybind>
+  </keyboard>
+
+  <mouse>
+    <scrollFactor>1.0</scrollFactor>
+    <default>
+      <context name="Root">
+        <mousebind button="Right" action="Press">
+          <action name="ShowMenu">
+            <menu>root-menu</menu>
+          </action>
+        </mousebind>
+        <mousebind button="Middle" action="Press">
+          <action name="ShowMenu">
+            <menu>client-list-combined-menu</menu>
+          </action>
+        </mousebind>
+      </context>
+      <context name="Titlebar">
+        <mousebind button="Left" action="Press">
+          <action name="Focus" />
+          <action name="Raise" />
+        </mousebind>
+        <mousebind button="Left" action="Drag">
+          <action name="Move" />
+        </mousebind>
+        <mousebind button="Left" action="DoubleClick">
+          <action name="ToggleMaximize" />
+        </mousebind>
+        <mousebind button="Right" action="Press">
+          <action name="ShowMenu">
+            <menu>client-menu</menu>
+          </action>
+        </mousebind>
+      </context>
+      <context name="Frame">
+        <mousebind button="Left" action="Drag">
+          <action name="Resize" />
+        </mousebind>
+      </context>
+      <context name="Client">
+        <mousebind button="Super-Left" action="Press">
+          <action name="Focus" />
+          <action name="Raise" />
+        </mousebind>
+        <mousebind button="Super-Left" action="Drag">
+          <action name="Move" />
+        </mousebind>
+        <mousebind button="Super-Right" action="Drag">
+          <action name="Resize" />
+        </mousebind>
+      </context>
+    </default>
+  </mouse>
+
+  <libinput>
+    <device category="default">
+      <pointerSpeed>0.0</pointerSpeed>
+    </device>
+    <device category="touchpad">
+      <naturalScroll>yes</naturalScroll>
+      <tap>yes</tap>
+      <tapButtonMap>lrm</tapButtonMap>
+      <middleEmulation>yes</middleEmulation>
+      <disableWhileTyping>yes</disableWhileTyping>
+    </device>
+  </libinput>
+
+  <desktops>
+    <number>4</number>
+    <names>
+      <name>1</name>
+      <name>2</name>
+      <name>3</name>
+      <name>4</name>
+    </names>
+    <popupTime>500</popupTime>
+  </desktops>
+
+  <regions>
+    <!-- snap regions for windows dragged to screen edges -->
+  </regions>
+
+</labwc_config>

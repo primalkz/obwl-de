@@ -1,0 +1,32 @@
+#include "../module.h"
+#include "../../common/ipc.h"
+
+static void on_clicked(GtkButton *btn, gpointer data) {
+    (void)btn; (void)data;
+    ipc_call("org.obwl.Launcher",
+        "/org/obwl/Launcher",
+        "org.obwl.Launcher",
+        "Show", NULL);
+}
+
+static GtkWidget *launcher_button_build(GtkOrientation orient, toml_table_t *opts) {
+    (void)orient; (void)opts;
+
+    GtkWidget *btn = gtk_button_new();
+    gtk_widget_add_css_class(btn, "panel-launcher-button");
+    gtk_widget_add_css_class(btn, "flat");
+
+    // windows-style start button
+    GtkWidget *icon = gtk_image_new_from_icon_name("view-app-grid-symbolic");
+    gtk_image_set_pixel_size(GTK_IMAGE(icon), 18);
+    gtk_button_set_child(GTK_BUTTON(btn), icon);
+
+    g_signal_connect(btn, "clicked", G_CALLBACK(on_clicked), NULL);
+
+    return btn;
+}
+
+const ObwlModule module_launcher_button = {
+    .name  = "launcher-button",
+    .build = launcher_button_build,
+};

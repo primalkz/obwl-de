@@ -1,0 +1,52 @@
+[panel]
+edge   = "top"      # top | bottom | left | right
+size   = 32         # height for top/bottom, width for left/right
+gap    = 0
+preset = "mac"      # mac | windows | custom
+font   = "Inter 10"
+opacity = 0.95
+
+# the panel background color - overrides GTK theme if set
+# background_color = "#242424"
+
+[layout.mac]
+# mac-style: apple menu on left, clock centered, status icons on right
+start  = ["menu-button", "active-app"]
+center = ["clock"]
+end    = ["tray", "workspaces", "battery", "volume", "network"]
+
+[layout.windows]
+# windows-style: start button + taskbar on left, clock + tray on right
+start  = ["launcher-button", "window-list"]
+center = []
+end    = ["tray", "workspaces", "clock", "battery", "volume", "network"]
+
+[layout.custom]
+# define your own layout here when preset = "custom"
+start  = ["menu-button"]
+center = ["clock"]
+end    = ["tray", "battery", "volume", "clock"]
+
+[modules.clock]
+format   = "%a %b %-d · %H:%M"
+on_click = ""       # command to run when clicked, empty = nothing
+
+[modules.window-list]
+max_title_len = 24
+show_icons    = true
+icon_size     = 16
+
+[modules.menu-button]
+# icon to show in the mac-style apple/menu button slot
+icon = "distributor-logo"
+
+[modules.battery]
+show_percentage = true
+warn_at         = 20    # percent
+critical_at     = 10
+
+[modules.volume]
+scroll_step = 5         # percent per scroll tick
+
+[modules.network]
+show_ssid = true

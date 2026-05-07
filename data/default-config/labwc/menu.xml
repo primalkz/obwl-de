@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu>
+
+  <menu id="root-menu" label="obwl">
+    <item label="Terminal">
+      <action name="Execute">
+        <command>foot</command>
+      </action>
+    </item>
+    <item label="File Manager">
+      <action name="Execute">
+        <command>thunar</command>
+      </action>
+    </item>
+    <item label="Web Browser">
+      <action name="Execute">
+        <command>xdg-open https://</command>
+      </action>
+    </item>
+    <separator />
+    <item label="App Launcher">
+      <action name="Execute">
+        <command>obwl-launchctl show</command>
+      </action>
+    </item>
+    <item label="Settings">
+      <action name="Execute">
+        <command>obwl-settings</command>
+      </action>
+    </item>
+    <separator />
+    <item label="Reload Config">
+      <action name="Reconfigure" />
+    </item>
+    <separator />
+    <item label="Log Out">
+      <action name="Exit" />
+    </item>
+    <item label="Reboot">
+      <action name="Execute">
+        <command>systemctl reboot</command>
+      </action>
+    </item>
+    <item label="Shut Down">
+      <action name="Execute">
+        <command>systemctl poweroff</command>
+      </action>
+    </item>
+  </menu>
+
+  <!-- window context menu (right-click on titlebar) -->
+  <menu id="client-menu">
+    <item label="Minimize">
+      <action name="Iconify" />
+    </item>
+    <item label="Maximize">
+      <action name="ToggleMaximize" />
+    </item>
+    <item label="Fullscreen">
+      <action name="ToggleFullscreen" />
+    </item>
+    <separator />
+    <item label="Always on Top">
+      <action name="ToggleAlwaysOnTop" />
+    </item>
+    <separator />
+    <item label="Close">
+      <action name="Close" />
+    </item>
+  </menu>
+
+  <menu id="client-list-combined-menu">
+    <!-- labwc populates this automatically with open windows -->
+  </menu>
+
+</openbox_menu>

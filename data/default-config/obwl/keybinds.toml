@@ -1,0 +1,51 @@
+# keybinds.toml - human-readable mirror of rc.xml
+# the settings UI edits this file and regenerates rc.xml from it
+# format: [[binds]] key = "Super-q", action = "close"
+
+[[binds]]
+key    = "Super-q"
+action = "close"
+
+[[binds]]
+key    = "Super-m"
+action = "maximize"
+
+[[binds]]
+key    = "Super-h"
+action = "minimize"
+
+[[binds]]
+key    = "Super-f"
+action = "fullscreen"
+
+[[binds]]
+key    = "Super-space"
+action = "launcher"
+
+[[binds]]
+key    = "Super-l"
+action = "lock"
+
+[[binds]]
+key    = "Super-1"
+action = "workspace 1"
+
+[[binds]]
+key    = "Super-2"
+action = "workspace 2"
+
+[[binds]]
+key    = "Super-3"
+action = "workspace 3"
+
+[[binds]]
+key    = "Super-4"
+action = "workspace 4"
+
+[[binds]]
+key    = "Print"
+action = "screenshot-region"
+
+[[binds]]
+key    = "Super-Print"
+action = "screenshot-full"
