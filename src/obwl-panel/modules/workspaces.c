@@ -66,7 +66,7 @@ static GtkWidget *workspaces_build(GtkOrientation orient, toml_table_t *opts) {
     gtk_widget_add_css_class(d->box, "panel-workspaces");
 
     for (int i = 0; i < d->n_workspaces; i++) {
-        char label[8];
+        char label[16];
         snprintf(label, sizeof(label), "%d", i + 1);
         GtkWidget *btn = gtk_button_new_with_label(label);
         gtk_widget_add_css_class(btn, "panel-workspace-button");

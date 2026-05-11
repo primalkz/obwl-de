@@ -14,8 +14,10 @@ panel_src = files(
   'modules/network.c',
 )
 
+dep_m = meson.get_compiler('c').find_library('m', required: true)
+
 executable('obwl-panel',
   panel_src,
-  dependencies: [dep_common],
+  dependencies: [dep_common, dep_m],
   install: true,
 )

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <glib.h>
 
 /* PAM authentication helpers.
  * the actual PAM conversation runs on a worker thread since it blocks.

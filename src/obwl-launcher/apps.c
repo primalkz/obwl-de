@@ -28,7 +28,7 @@ GList *apps_scan(void) {
         const char *generic = g_desktop_app_info_get_generic_name(info);
         e->generic_name = g_strdup(generic ?: "");
 
-        const char *comment = g_desktop_app_info_get_description(info);
+        const char *comment = g_desktop_app_info_get_string(info, "Comment");
         e->comment = g_strdup(comment ?: "");
 
         const char *icon_s = g_desktop_app_info_get_string(info, "Icon");

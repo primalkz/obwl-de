@@ -57,8 +57,7 @@ static WallpaperOutput *output_new(GdkMonitor *monitor) {
     WallpaperOutput *out = g_new0(WallpaperOutput, 1);
     out->monitor = monitor;
 
-    GtkApplication *app = NULL;
-    // we don't have the app here but that's fine - windows without app still work
+    // windows without a GtkApplication still work fine for background surfaces
     out->win = GTK_WINDOW(gtk_window_new());
     gtk_window_set_decorated(out->win, false);
 

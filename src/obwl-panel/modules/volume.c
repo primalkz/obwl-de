@@ -5,6 +5,9 @@
 #include <gio/gio.h>
 #include <math.h>
 
+// forward declare so on_scroll can reference it before the definition
+static gboolean poll_volume(gpointer data);
+
 /* volume via PipeWire/WirePlumber DBus interface (org.freedesktop.ReserveAudioDevice
  * isn't it - we use wireplumber's MPRIS-adjacent control surface).
  *
@@ -91,7 +94,7 @@ static gboolean on_scroll(GtkEventControllerScroll *ctrl,
     g_spawn_command_line_async(cmd, NULL);
 
     // update immediately instead of waiting for the poll timer
-    g_timeout_add(100, (GSourceFunc)update_volume, d);
+    g_timeout_add(100, poll_volume, d);
 
     return GDK_EVENT_STOP;
 }

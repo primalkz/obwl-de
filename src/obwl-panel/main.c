@@ -11,8 +11,7 @@ static guint g_name_owner   = 0;
 
 // DBus interface: org.obwl.Panel
 // methods: Reload()
-static const char PANEL_IFACE[] = "org.obwl.Panel";
-static const char PANEL_PATH[]  = "/org/obwl/Panel";
+static const char PANEL_PATH[] = "/org/obwl/Panel";
 
 static void handle_method(GDBusConnection *conn, const char *sender,
     const char *path, const char *iface, const char *method,
