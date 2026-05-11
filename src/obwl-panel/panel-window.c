@@ -151,8 +151,9 @@ PanelWindow *panel_window_new(GtkApplication *app) {
     load_css(p->win);
 
     // set up layer shell
+    // -1 = auto exclusive zone: uses the actual rendered height, same approach as Waybar
     layer_window_init(p->win, GTK_LAYER_SHELL_LAYER_TOP,
-        p->edge, p->size, p->size, "obwl-panel");
+        p->edge, p->size, -1, "obwl-panel");
     gtk_layer_set_keyboard_mode(p->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
 
     // layout structure - three boxes inside an overlay for centering
@@ -197,7 +198,7 @@ void panel_window_reload(PanelWindow *p) {
         p->edge = new_edge;
         p->size = new_size;
         layer_window_set_edge(p->win, p->edge, p->size);
-        gtk_layer_set_exclusive_zone(p->win, p->size);
+        // auto exclusive zone is already enabled from init, no need to reset
     }
 
     snprintf(p->preset, sizeof(p->preset), "%s", new_preset);

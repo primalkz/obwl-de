@@ -15,7 +15,11 @@ void layer_window_init(GtkWindow *win, GtkLayerShellLayer layer,
     gtk_layer_set_anchor(win, GTK_LAYER_SHELL_EDGE_RIGHT,  false);
 
     layer_window_set_edge(win, edge, size);
-    gtk_layer_set_exclusive_zone(win, exclusive_zone);
+    if (exclusive_zone == -1) {
+        gtk_layer_auto_exclusive_zone_enable(win);
+    } else {
+        gtk_layer_set_exclusive_zone(win, exclusive_zone);
+    }
 }
 
 void layer_window_set_edge(GtkWindow *win, ObwlEdge edge, int size) {

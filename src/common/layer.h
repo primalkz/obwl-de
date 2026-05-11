@@ -14,6 +14,8 @@ typedef enum {
     OBWL_EDGE_RIGHT,
 } ObwlEdge;
 
+// exclusive_zone: pass -1 to use auto_exclusive_zone (recommended for panels),
+// 0 to disable, or a fixed pixel value
 void layer_window_init(GtkWindow *win, GtkLayerShellLayer layer,
     ObwlEdge edge, int size, int exclusive_zone,
     const char *ns);

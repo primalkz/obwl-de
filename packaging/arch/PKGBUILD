@@ -1,0 +1,63 @@
+# Maintainer: obwl-de contributors
+
+pkgname=obwl-de
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Minimal GTK4 floating desktop environment on top of labwc"
+arch=('x86_64')
+url="https://github.com/pmkz/obwl-de"
+license=('GPL2')
+
+depends=(
+    'labwc'
+    'gtk4'
+    'gtk4-layer-shell'
+    'wayland'
+    'wayland-protocols'
+    'glib2'
+    'pango'
+    'cairo'
+    'pipewire'
+    'wireplumber'
+    'networkmanager'
+    'polkit'
+    'pam'
+)
+
+makedepends=(
+    'meson'
+    'ninja'
+    'pkg-config'
+    'wayland-scanner'
+    'gcc'
+)
+
+optdepends=(
+    'inter-font: recommended UI font (AUR: ttf-inter)'
+    'ttf-jetbrains-mono-nerd: recommended monospace font'
+    'noto-fonts-emoji: color emoji support'
+    'grim: screenshots'
+    'slurp: region selection for screenshots'
+    'wl-clipboard: clipboard integration'
+    'wlopm: display power management (DPMS) for idle daemon'
+    'brightnessctl: brightness control'
+    'foot: recommended terminal emulator'
+    'xdg-desktop-portal-wlr: portals (screen sharing, file pickers)'
+)
+
+build() {
+    cd "$srcdir/$pkgname-$pkgver"
+    meson setup build \
+        --prefix=/usr \
+        --buildtype=release \
+        -Dpolkit=enabled
+    ninja -C build
+}
+
+package() {
+    cd "$srcdir/$pkgname-$pkgver"
+    DESTDIR="$pkgdir" ninja -C build install
+
+    # make autostart executable
+    chmod +x "$pkgdir/usr/share/obwl/default-config/labwc/autostart"
+}

@@ -3,6 +3,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 
 /* obwl-session - the entry point that greeters or startx invoke.
@@ -91,6 +92,18 @@ int main(int argc, char *argv[]) {
     }
 
     import_to_dbus_and_systemd();
+
+    // run first-time config setup if the user has no obwl config yet
+    const char *home = getenv("HOME");
+    if (home) {
+        char marker[512];
+        snprintf(marker, sizeof(marker), "%s/.config/obwl/panel.toml", home);
+        struct stat st;
+        if (stat(marker, &st) != 0) {
+            // no config = first login, copy defaults
+            system("obwl-init-config");
+        }
+    }
 
     // exec labwc - -S means labwc will SIGTERM our session-children when it exits
     execlp("labwc", "labwc", "-S", "obwl-session-children", NULL);

@@ -42,7 +42,7 @@
   </focus>
 
   <snapping>
-    <range>8</range>
+    <range inner="8" outer="8" />
     <topMaximize>yes</topMaximize>
     <overlay>
       <enabled>yes</enabled>
@@ -61,67 +61,69 @@
   </resistance>
 
   <windowRules>
-    <!-- dialogs and splash screens shouldn't get full decorations -->
-    <windowRule matchType="dialog">
+    <!-- center dialogs automatically -->
+    <windowRule type="dialog">
       <action name="MoveTo" x="center" y="center" />
     </windowRule>
-    <!-- keep obwl shell components out of the window list -->
-    <windowRule app="obwl-panel">
+    <!-- keep our own shell windows out of the window switcher / taskbar -->
+    <windowRule identifier="obwl-panel">
       <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
     </windowRule>
-    <windowRule app="obwl-launcher">
+    <windowRule identifier="obwl-launcher">
       <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
+    </windowRule>
+    <windowRule identifier="obwl-notify">
+      <skipTaskbar>yes</skipTaskbar>
+      <skipWindowSwitcher>yes</skipWindowSwitcher>
     </windowRule>
   </windowRules>
 
   <keyboard>
-    <!-- window management -->
-    <keybind key="Super_L" action="None" />
+    <default />
+    <!-- W = Super/Meta, A = Alt, S = Shift, C = Control -->
     <keybind key="A-F4">
       <action name="Close" />
     </keybind>
-    <keybind key="Super-q">
+    <keybind key="W-q">
       <action name="Close" />
     </keybind>
     <keybind key="A-Tab">
-      <action name="NextWindow">
-        <criteria name="*" />
-      </action>
+      <action name="NextWindow" />
     </keybind>
-    <keybind key="A-Shift-Tab">
-      <action name="PreviousWindow">
-        <criteria name="*" />
-      </action>
+    <keybind key="A-S-Tab">
+      <action name="PreviousWindow" />
     </keybind>
-    <keybind key="Super-m">
+    <keybind key="W-m">
       <action name="ToggleMaximize" />
     </keybind>
-    <keybind key="Super-h">
-      <action name="ToggleMinimize" />
+    <keybind key="W-h">
+      <action name="Iconify" />
     </keybind>
-    <keybind key="Super-f">
+    <keybind key="W-f">
       <action name="ToggleFullscreen" />
     </keybind>
 
     <!-- obwl shell -->
-    <keybind key="Super-space">
+    <keybind key="W-space">
       <action name="Execute">
         <command>obwl-launchctl toggle</command>
       </action>
     </keybind>
-    <keybind key="Super-l">
+    <keybind key="W-l">
       <action name="Execute">
         <command>loginctl lock-session</command>
       </action>
     </keybind>
 
-    <!-- screenshots via grim+slurp -->
+    <!-- screenshots -->
     <keybind key="Print">
       <action name="Execute">
         <command>grim -g "$(slurp)" - | wl-copy</command>
       </action>
     </keybind>
-    <keybind key="Super-Print">
+    <keybind key="W-Print">
       <action name="Execute">
         <command>grim - | wl-copy</command>
       </action>
@@ -159,90 +161,75 @@
       </action>
     </keybind>
 
-    <!-- workspace switching -->
-    <keybind key="Super-1">
+    <!-- workspaces (1-4) -->
+    <keybind key="W-1">
       <action name="GoToDesktop" to="1" />
     </keybind>
-    <keybind key="Super-2">
+    <keybind key="W-2">
       <action name="GoToDesktop" to="2" />
     </keybind>
-    <keybind key="Super-3">
+    <keybind key="W-3">
       <action name="GoToDesktop" to="3" />
     </keybind>
-    <keybind key="Super-4">
+    <keybind key="W-4">
       <action name="GoToDesktop" to="4" />
     </keybind>
-
-    <!-- window to workspace -->
-    <keybind key="Super-Shift-1">
+    <keybind key="W-S-1">
       <action name="SendToDesktop" to="1" />
     </keybind>
-    <keybind key="Super-Shift-2">
+    <keybind key="W-S-2">
       <action name="SendToDesktop" to="2" />
     </keybind>
-    <keybind key="Super-Shift-3">
+    <keybind key="W-S-3">
       <action name="SendToDesktop" to="3" />
     </keybind>
-    <keybind key="Super-Shift-4">
+    <keybind key="W-S-4">
       <action name="SendToDesktop" to="4" />
     </keybind>
   </keyboard>
 
   <mouse>
-    <scrollFactor>1.0</scrollFactor>
-    <default>
-      <context name="Root">
-        <mousebind button="Right" action="Press">
-          <action name="ShowMenu">
-            <menu>root-menu</menu>
-          </action>
-        </mousebind>
-        <mousebind button="Middle" action="Press">
-          <action name="ShowMenu">
-            <menu>client-list-combined-menu</menu>
-          </action>
-        </mousebind>
-      </context>
-      <context name="Titlebar">
-        <mousebind button="Left" action="Press">
-          <action name="Focus" />
-          <action name="Raise" />
-        </mousebind>
-        <mousebind button="Left" action="Drag">
-          <action name="Move" />
-        </mousebind>
-        <mousebind button="Left" action="DoubleClick">
-          <action name="ToggleMaximize" />
-        </mousebind>
-        <mousebind button="Right" action="Press">
-          <action name="ShowMenu">
-            <menu>client-menu</menu>
-          </action>
-        </mousebind>
-      </context>
-      <context name="Frame">
-        <mousebind button="Left" action="Drag">
-          <action name="Resize" />
-        </mousebind>
-      </context>
-      <context name="Client">
-        <mousebind button="Super-Left" action="Press">
-          <action name="Focus" />
-          <action name="Raise" />
-        </mousebind>
-        <mousebind button="Super-Left" action="Drag">
-          <action name="Move" />
-        </mousebind>
-        <mousebind button="Super-Right" action="Drag">
-          <action name="Resize" />
-        </mousebind>
-      </context>
-    </default>
+    <default />
+    <!-- override specific mouse contexts, labwc keeps the rest as defaults -->
+    <context name="Root">
+      <mousebind button="Right" action="Press">
+        <action name="ShowMenu" menu="root-menu" />
+      </mousebind>
+    </context>
+    <context name="TitleBar">
+      <mousebind button="Left" action="Press">
+        <action name="Focus" />
+        <action name="Raise" />
+      </mousebind>
+      <mousebind button="Left" action="Drag">
+        <action name="Move" />
+      </mousebind>
+      <mousebind button="Left" action="DoubleClick">
+        <action name="ToggleMaximize" />
+      </mousebind>
+      <mousebind button="Right" action="Click">
+        <action name="ShowMenu" menu="client-menu" atCursor="no" />
+      </mousebind>
+    </context>
+    <!-- super+drag anywhere on window to move/resize -->
+    <context name="Frame">
+      <mousebind button="W-Left" action="Press">
+        <action name="Focus" />
+        <action name="Raise" />
+      </mousebind>
+      <mousebind button="W-Left" action="Drag">
+        <action name="Move" />
+      </mousebind>
+      <mousebind button="W-Right" action="Drag">
+        <action name="Resize" />
+      </mousebind>
+    </context>
   </mouse>
 
   <libinput>
     <device category="default">
       <pointerSpeed>0.0</pointerSpeed>
+      <scrollFactor>1.0</scrollFactor>
     </device>
     <device category="touchpad">
       <naturalScroll>yes</naturalScroll>
@@ -263,9 +250,5 @@
     </names>
     <popupTime>500</popupTime>
   </desktops>
-
-  <regions>
-    <!-- snap regions for windows dragged to screen edges -->
-  </regions>
 
 </labwc_config>

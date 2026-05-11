@@ -58,6 +58,7 @@ proto_dir = meson.current_source_dir() / 'src' / 'proto'
 
 subdir('third_party/tomlc99')
 subdir('src/common')
+subdir('src/obwl-init-config')
 subdir('src/obwl-session')
 subdir('src/obwl-session-children')
 subdir('src/obwl-settings')  # no layer-shell needed
@@ -86,6 +87,8 @@ install_data(
   'data/default-config/obwl/panel.toml',
   'data/default-config/obwl/theme.toml',
   'data/default-config/obwl/keybinds.toml',
+  'data/default-config/obwl/idle.toml',
+  'data/default-config/obwl/gtk-settings.ini',
   install_dir: get_option('datadir') / 'obwl/default-config/obwl',
 )
 install_data(
@@ -99,6 +102,13 @@ install_data(
 install_data(
   'data/themes/obwl-light/openbox-3/themerc',
   install_dir: get_option('datadir') / 'themes/obwl-light/openbox-3',
+)
+install_data(
+  'data/dbus/org.obwl.Panel.service',
+  'data/dbus/org.obwl.Launcher.service',
+  'data/dbus/org.obwl.Wallpaper.service',
+  'data/dbus/org.obwl.Notify.service',
+  install_dir: get_option('datadir') / 'dbus-1/services',
 )
 install_data(
   'packaging/obwl.desktop',

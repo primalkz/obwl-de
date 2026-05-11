@@ -51,7 +51,7 @@
   <!-- window context menu (right-click on titlebar) -->
   <menu id="client-menu">
     <item label="Minimize">
-      <action name="Iconify" />
+      <action name="Iconify"/>
     </item>
     <item label="Maximize">
       <action name="ToggleMaximize" />
@@ -69,8 +69,6 @@
     </item>
   </menu>
 
-  <menu id="client-list-combined-menu">
-    <!-- labwc populates this automatically with open windows -->
-  </menu>
+  <!-- client-list-combined-menu is generated automatically by labwc -->
 
 </openbox_menu>
