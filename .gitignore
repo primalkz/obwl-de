@@ -2,3 +2,8 @@ build/
 *.o
 *.a
 *.so
+gtk4-layer-shell-src/
+labwc-menu-gen/
+labwc-scope-src/
+labwc-src/
+waybar-src/
