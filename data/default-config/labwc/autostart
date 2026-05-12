@@ -1,5 +1,6 @@
 #!/bin/sh
-# labwc runs this script before any clients. runs inside the wayland session.
-
-# launch all the DE components through the supervisor
-exec obwl-session-children &
+# labwc runs this script on startup. add user autostart apps here.
+# obwl-session-children is launched via labwc -S (not here).
+# example:
+#   foot &
+#   nm-applet &
