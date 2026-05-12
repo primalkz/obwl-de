@@ -2,6 +2,7 @@
 #include <gtk4-layer-shell/gtk4-layer-shell.h>
 #include <gio/gio.h>
 #include <glib-unix.h>
+#include <stdbool.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -107,22 +108,42 @@ static void output_destroy(WallpaperOutput *out) {
 }
 
 // --- monitor hotplug ---
+// gdkDisplay no longer has monitor-added/removed signals in GTK4 4.12+
+// instead, gdk_display_get_monitors() returns a GListModel and we watch
+// its "items-changed" signal
 
-static void on_monitor_added(GdkDisplay *display, GdkMonitor *monitor, gpointer data) {
-    (void)display; (void)data;
-    WallpaperOutput *out = output_new(monitor);
-    g_outputs = g_list_append(g_outputs, out);
-}
+static void on_monitors_changed(GListModel *monitors,
+    guint pos, guint removed, guint added, gpointer data)
+{
+    (void)data;
 
-static void on_monitor_removed(GdkDisplay *display, GdkMonitor *monitor, gpointer data) {
-    (void)display; (void)data;
-    for (GList *l = g_outputs; l; l = l->next) {
-        WallpaperOutput *out = l->data;
-        if (out->monitor == monitor) {
-            output_destroy(out);
-            g_outputs = g_list_delete_link(g_outputs, l);
-            return;
+    // remove outputs whose monitors are no longer in the model
+    if (removed > 0) {
+        GList *l = g_outputs;
+        while (l) {
+            WallpaperOutput *out = l->data;
+            GList *next = l->next;
+            bool still_here = false;
+            guint n = g_list_model_get_n_items(monitors);
+            for (guint i = 0; i < n; i++) {
+                GdkMonitor *m = GDK_MONITOR(g_list_model_get_item(monitors, i));
+                if (m == out->monitor) still_here = true;
+                g_object_unref(m);
+            }
+            if (!still_here) {
+                output_destroy(out);
+                g_outputs = g_list_delete_link(g_outputs, l);
+            }
+            l = next;
         }
+    }
+
+    // create outputs for newly added monitors
+    for (guint i = pos; i < pos + added; i++) {
+        GdkMonitor *mon = GDK_MONITOR(g_list_model_get_item(monitors, i));
+        WallpaperOutput *out = output_new(mon);
+        g_outputs = g_list_append(g_outputs, out);
+        g_object_unref(mon);
     }
 }
 
@@ -226,9 +247,8 @@ static void app_activate(GtkApplication *app, gpointer data) {
         g_object_unref(mon);
     }
 
-    // watch for hotplug
-    g_signal_connect(display, "monitor-added",   G_CALLBACK(on_monitor_added),   NULL);
-    g_signal_connect(display, "monitor-removed", G_CALLBACK(on_monitor_removed), NULL);
+    // watch for monitor hotplug via the GListModel (GTK4 4.12+ way)
+    g_signal_connect(monitors, "items-changed", G_CALLBACK(on_monitors_changed), NULL);
 
     // own the DBus name
     g_dbus_owner = g_bus_own_name(G_BUS_TYPE_SESSION,

@@ -2,7 +2,7 @@
 # format is KEY=VALUE, no shell expansion.
 
 # gpu acceleration for all gtk4 components - ngl is the opengl renderer
-GSK_RENDERER=ngl
+GSK_RENDERER=gl
 
 # make gtk apps use xdg-desktop-portal for file pickers, screenshots, etc.
 GTK_USE_PORTAL=1

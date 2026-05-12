@@ -36,7 +36,7 @@ static void setup_env(void) {
     // GPU acceleration for all GTK4 components
     // ngl is the opengl renderer in gtk4 4.14+
     // if the user has vulkan set up and prefers it, they can override this
-    setenv_safe("GSK_RENDERER", "ngl");
+    setenv_safe("GSK_RENDERER", "gl");
 
     // make sure portals work (for file pickers, screen capture, etc.)
     setenv_safe("GTK_USE_PORTAL", "1");

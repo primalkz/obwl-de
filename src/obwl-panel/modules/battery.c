@@ -46,16 +46,22 @@ static gboolean poll_battery(gpointer user_data) {
         G_DBUS_CALL_FLAGS_NONE,
         1000, NULL, &err);
 
-    if (err) {
-        // probably no battery - hide the widget
+    if (err || !result) {
+        // UPower not available or no battery
         gtk_widget_set_visible(d->box, false);
-        g_error_free(err);
+        if (err) g_error_free(err);
         g_object_unref(bus);
         return G_SOURCE_CONTINUE;
     }
 
     const char *dev_path;
     g_variant_get(result, "(&o)", &dev_path);
+    if (!dev_path || !*dev_path || strcmp(dev_path, "/") == 0) {
+        gtk_widget_set_visible(d->box, false);
+        g_variant_unref(result);
+        g_object_unref(bus);
+        return G_SOURCE_CONTINUE;
+    }
     g_variant_unref(result);
 
     // get the properties we care about
@@ -69,8 +75,8 @@ static gboolean poll_battery(gpointer user_data) {
         G_DBUS_CALL_FLAGS_NONE,
         1000, NULL, &err);
 
-    if (err) {
-        g_error_free(err);
+    if (err || !props) {
+        if (err) g_error_free(err);
         g_object_unref(bus);
         return G_SOURCE_CONTINUE;
     }

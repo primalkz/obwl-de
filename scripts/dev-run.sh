@@ -67,7 +67,7 @@ exec env \
     PATH="$BINPATH" \
     WLR_BACKENDS=wayland \
     WLR_NO_HARDWARE_CURSORS=1 \
-    GSK_RENDERER=ngl \
+    GSK_RENDERER=gl \
     GDK_BACKEND=wayland \
     XDG_CURRENT_DESKTOP="obwl:wlroots" \
     XDG_SESSION_TYPE=wayland \
