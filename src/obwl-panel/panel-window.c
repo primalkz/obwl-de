@@ -21,27 +21,119 @@ struct PanelWindow {
 };
 
 static const char PANEL_CSS[] =
+    // panel background - dark, slightly translucent, thin separator line
     "window.panel {"
-    "  background-color: alpha(#1e1e1e, 0.95);"
-    "  border-bottom: 1px solid #3d3d3d;"
+    "  background-color: alpha(#161616, 0.94);"
+    "  border-bottom: 1px solid alpha(#ffffff, 0.10);"
+    "  font-family: Inter, system-ui, sans-serif;"
+    "  font-size: 13px;"
+    "  color: #ffffff;"
     "}"
-    "window.panel.bottom {"
-    "  border-bottom: none;"
-    "  border-top: 1px solid #3d3d3d;"
+    "window.panel.bottom { border-bottom: none; border-top: 1px solid alpha(#ffffff, 0.10); }"
+    "window.panel.left   { border-bottom: none; border-right: 1px solid alpha(#ffffff, 0.10); }"
+    "window.panel.right  { border-bottom: none; border-left: 1px solid alpha(#ffffff, 0.10); }"
+
+    // inner padding for each section
+    ".panel-box { padding: 0 6px; }"
+
+    // every widget in the panel inherits white text
+    ".panel-module * { color: #ffffff; }"
+    ".panel-module label { color: #ffffff; font-size: 13px; }"
+
+    // generic flat button style used by all panel modules
+    ".panel-module button {"
+    "  background: none;"
+    "  border: none;"
+    "  border-radius: 6px;"
+    "  padding: 3px 7px;"
+    "  color: #ffffff;"
+    "  min-height: 0;"
+    "  min-width: 0;"
     "}"
-    "window.panel.left, window.panel.right {"
-    "  border-bottom: none;"
-    "  border-right: 1px solid #3d3d3d;"
+    ".panel-module button:hover { background-color: alpha(#ffffff, 0.12); }"
+    ".panel-module button:active { background-color: alpha(#ffffff, 0.20); }"
+
+    // menu button - the apple/start button
+    ".panel-menu-button { border-radius: 6px; padding: 3px 8px; }"
+    ".panel-menu-button:hover { background-color: alpha(#ffffff, 0.14); }"
+    ".panel-launcher-button { border-radius: 6px; padding: 3px 8px; }"
+
+    // clock - slightly bolder, dead center
+    ".panel-clock {"
+    "  font-size: 13px;"
+    "  font-weight: 500;"
+    "  color: #ffffff;"
+    "  padding: 0 8px;"
     "}"
-    ".panel-box {"
-    "  padding: 2px 6px;"
+
+    // active app label
+    ".panel-active-app {"
+    "  font-size: 13px;"
+    "  font-weight: 600;"
+    "  color: #ffffff;"
+    "  padding: 0 4px;"
     "}"
-    ".panel-separator {"
-    "  min-width: 1px;"
-    "  min-height: 1px;"
-    "  background-color: alpha(#ffffff, 0.08);"
-    "  margin: 6px 2px;"
-    "}";
+
+    // status icons: network, battery, volume
+    ".panel-network, .panel-battery, .panel-volume {"
+    "  padding: 0 4px;"
+    "  border-radius: 6px;"
+    "}"
+    ".panel-network:hover, .panel-battery:hover, .panel-volume:hover {"
+    "  background-color: alpha(#ffffff, 0.10);"
+    "}"
+    ".panel-network image, .panel-battery image, .panel-volume image {"
+    "  -gtk-icon-size: 16px;"
+    "  color: #ffffff;"
+    "}"
+    ".panel-network label, .panel-battery label, .panel-volume label {"
+    "  font-size: 12px;"
+    "  color: rgba(255,255,255,0.85);"
+    "}"
+    ".battery-warning image { color: #e6a817; }"
+    ".battery-critical image { color: #c0392b; }"
+
+    // workspace buttons
+    ".panel-workspaces { padding: 0 2px; }"
+    ".panel-workspace-button {"
+    "  border-radius: 4px;"
+    "  padding: 2px 7px;"
+    "  font-size: 12px;"
+    "  color: rgba(255,255,255,0.55);"
+    "  min-height: 0;"
+    "  min-width: 0;"
+    "}"
+    ".panel-workspace-button.active {"
+    "  background-color: alpha(#ffffff, 0.18);"
+    "  color: #ffffff;"
+    "  font-weight: 600;"
+    "}"
+    ".panel-workspace-button:hover { background-color: alpha(#ffffff, 0.10); }"
+
+    // window list
+    ".panel-window-list { padding: 0 2px; }"
+    ".panel-window-button {"
+    "  border-radius: 6px;"
+    "  padding: 2px 10px;"
+    "  font-size: 12px;"
+    "  color: rgba(255,255,255,0.7);"
+    "  min-height: 0;"
+    "}"
+    ".panel-window-button.active {"
+    "  background-color: alpha(#ffffff, 0.15);"
+    "  color: #ffffff;"
+    "  font-weight: 500;"
+    "}"
+
+    // quick-settings button
+    ".panel-qs-btn { border-radius: 6px; padding: 3px 7px; }"
+    ".panel-qs-btn:hover { background-color: alpha(#ffffff, 0.12); }"
+
+    ".panel-tray { padding: 0 2px; }"
+    ".panel-tray-item { border-radius: 5px; padding: 2px 4px; }"
+    ".panel-tray-item:hover { background-color: alpha(#ffffff, 0.12); }"
+    ".panel-tray-item image { color: #ffffff; -gtk-icon-size: 16px; }"
+    ;
 
 static void load_css(GtkWindow *win) {
     GtkCssProvider *css = gtk_css_provider_new();

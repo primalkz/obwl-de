@@ -7,7 +7,6 @@
 #include "../common/ipc.h"
 
 static PanelWindow *g_panel = NULL;
-static guint g_name_owner   = 0;
 
 // DBus interface: org.obwl.Panel
 // methods: Reload()
@@ -32,39 +31,26 @@ static void handle_method(GDBusConnection *conn, const char *sender,
 
 static const GDBusInterfaceVTable vtable = { .method_call = handle_method };
 
-static void on_name_acquired(GDBusConnection *conn, const char *name, gpointer data) {
-    (void)name; (void)data;
-
-    static const char iface_xml[] =
-        "<node>"
-        "  <interface name='org.obwl.Panel'>"
-        "    <method name='Reload'/>"
-        "  </interface>"
-        "</node>";
-
-    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
-    GError *err = NULL;
-    g_dbus_connection_register_object(conn, PANEL_PATH,
-        node->interfaces[0], &vtable, NULL, NULL, &err);
-    g_dbus_node_info_unref(node);
-    if (err) { log_error("register object: %s", err->message); g_error_free(err); }
-}
-
-static void on_name_lost(GDBusConnection *conn, const char *name, gpointer data) {
-    (void)conn; (void)data;
-    log_warn("lost DBus name: %s", name);
-}
+static const char iface_xml[] =
+    "<node>"
+    "  <interface name='org.obwl.Panel'>"
+    "    <method name='Reload'/>"
+    "  </interface>"
+    "</node>";
 
 static void app_activate(GtkApplication *app, gpointer data) {
     (void)data;
 
     g_panel = panel_window_new(app);
 
-    g_name_owner = g_bus_own_name(G_BUS_TYPE_SESSION,
-        "org.obwl.Panel",
-        G_BUS_NAME_OWNER_FLAGS_NONE,
-        NULL, on_name_acquired, on_name_lost,
-        NULL, NULL);
+    GDBusConnection *conn = g_application_get_dbus_connection(G_APPLICATION(app));
+    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
+    GError *err = NULL;
+    g_dbus_connection_register_object(conn, PANEL_PATH,
+        node->interfaces[0], &vtable, NULL, NULL, &err);
+    g_dbus_node_info_unref(node);
+    if (err) { log_error("register object: %s", err->message); g_error_free(err); }
+    log_info("DBus interface registered");
 
     // keep alive since GtkApplicationWindow is not the "main" window in the
     // usual sense - we never show a normal window
@@ -89,7 +75,6 @@ int main(int argc, char *argv[]) {
     int status = g_application_run(G_APPLICATION(app), argc, argv);
 
     if (g_panel) panel_window_free(g_panel);
-    if (g_name_owner) g_bus_unown_name(g_name_owner);
 
     g_object_unref(app);
     return status;

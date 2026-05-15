@@ -133,34 +133,44 @@ static gboolean on_key_press(GtkEventControllerKey *ctrl,
 
 static void build_launcher_window(GtkApplication *app) {
     static const char LAUNCHER_CSS[] =
+        // main window - dark frosted glass look
         "window.launcher {"
-        "  background-color: alpha(#1e1e1e, 0.96);"
-        "  border-radius: 12px;"
-        "  border: 1px solid #3d3d3d;"
+        "  background-color: alpha(#1a1a1a, 0.97);"
+        "  border-radius: 14px;"
+        "  border: 1px solid alpha(#ffffff, 0.12);"
+        "  box-shadow: 0 20px 60px alpha(#000000, 0.6);"
         "}"
+        // search box
         ".launcher-search {"
-        "  font-size: 18px;"
-        "  padding: 12px 16px;"
+        "  font-size: 20px;"
+        "  font-weight: 400;"
+        "  padding: 14px 18px;"
         "  background: none;"
         "  border: none;"
-        "  border-bottom: 1px solid #3d3d3d;"
-        "  color: #e0e0e0;"
+        "  border-bottom: 1px solid alpha(#ffffff, 0.08);"
+        "  color: #ffffff;"
+        "  caret-color: #3a7bd5;"
         "}"
+        ".launcher-search placeholder { color: alpha(#ffffff, 0.35); }"
+        // result rows
+        "row { border-radius: 8px; margin: 2px 6px; }"
+        "row:hover { background-color: alpha(#ffffff, 0.08); }"
+        "row:selected { background-color: #3a7bd5; }"
+        // app name
         ".launcher-app-name {"
-        "  font-size: 13px;"
-        "  color: #e0e0e0;"
+        "  font-size: 14px;"
+        "  font-weight: 500;"
+        "  color: #ffffff;"
         "}"
+        // generic name / subtitle
         ".launcher-app-sub {"
         "  font-size: 11px;"
-        "  color: #909090;"
+        "  color: alpha(#ffffff, 0.50);"
         "}"
-        "row:hover, row:selected {"
-        "  background-color: #3a7bd5;"
-        "}"
-        "row:hover .launcher-app-name, row:selected .launcher-app-name,"
-        "row:hover .launcher-app-sub, row:selected .launcher-app-sub {"
-        "  color: #ffffff;"
-        "}";
+        // keep text white when selected
+        "row:selected .launcher-app-name,"
+        "row:selected .launcher-app-sub { color: #ffffff; }"
+        ;
 
     GtkCssProvider *css = gtk_css_provider_new();
     gtk_css_provider_load_from_string(css, LAUNCHER_CSS);
@@ -168,7 +178,7 @@ static void build_launcher_window(GtkApplication *app) {
     g_state->win = GTK_WINDOW(gtk_application_window_new(app));
     gtk_window_set_title(g_state->win, "obwl-launcher");
     gtk_window_set_decorated(g_state->win, false);
-    gtk_window_set_default_size(g_state->win, 480, -1);
+    gtk_window_set_default_size(g_state->win, 560, -1);
     gtk_widget_add_css_class(GTK_WIDGET(g_state->win), "launcher");
 
     gtk_style_context_add_provider_for_display(
@@ -184,7 +194,9 @@ static void build_launcher_window(GtkApplication *app) {
     gtk_layer_set_namespace(g_state->win, "obwl-launcher");
     gtk_layer_set_exclusive_zone(g_state->win, -1);
     gtk_layer_set_keyboard_mode(g_state->win, GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE);
-    // center on screen (don't anchor to any edge)
+    // anchor to top-center so it sits in the upper third like Spotlight/Alfred
+    gtk_layer_set_anchor(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, true);
+    gtk_layer_set_margin(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, 120);
 
     GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 
@@ -208,7 +220,7 @@ static void build_launcher_window(GtkApplication *app) {
     GtkWidget *scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
         GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_widget_set_size_request(scroll, -1, 380);
+    gtk_widget_set_size_request(scroll, -1, 420);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), g_state->results_box);
     gtk_box_append(GTK_BOX(vbox), scroll);
 
@@ -264,26 +276,14 @@ static void handle_method(GDBusConnection *conn, const char *sender,
 
 static const GDBusInterfaceVTable vtable = { .method_call = handle_method };
 
-static void on_name_acquired(GDBusConnection *conn, const char *name, gpointer data) {
-    (void)name; (void)data;
-
-    static const char iface_xml[] =
-        "<node>"
-        "  <interface name='org.obwl.Launcher'>"
-        "    <method name='Show'/>"
-        "    <method name='Hide'/>"
-        "    <method name='Toggle'/>"
-        "  </interface>"
-        "</node>";
-
-    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
-    GError *err = NULL;
-    g_dbus_connection_register_object(conn, "/org/obwl/Launcher",
-        node->interfaces[0], &vtable, NULL, NULL, &err);
-    g_dbus_node_info_unref(node);
-    if (err) { log_error("register: %s", err->message); g_error_free(err); }
-    log_info("DBus service ready: org.obwl.Launcher");
-}
+static const char iface_xml[] =
+    "<node>"
+    "  <interface name='org.obwl.Launcher'>"
+    "    <method name='Show'/>"
+    "    <method name='Hide'/>"
+    "    <method name='Toggle'/>"
+    "  </interface>"
+    "</node>";
 
 static void app_activate(GtkApplication *app, gpointer data) {
     (void)data;
@@ -296,11 +296,14 @@ static void app_activate(GtkApplication *app, gpointer data) {
     // scan apps in background so startup is instant
     g_state->all_apps = apps_scan();
 
-    g_bus_own_name(G_BUS_TYPE_SESSION,
-        "org.obwl.Launcher",
-        G_BUS_NAME_OWNER_FLAGS_NONE,
-        NULL, on_name_acquired, NULL,
-        NULL, NULL);
+    GDBusConnection *conn = g_application_get_dbus_connection(G_APPLICATION(app));
+    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
+    GError *err = NULL;
+    g_dbus_connection_register_object(conn, "/org/obwl/Launcher",
+        node->interfaces[0], &vtable, NULL, NULL, &err);
+    g_dbus_node_info_unref(node);
+    if (err) { log_error("register: %s", err->message); g_error_free(err); }
+    log_info("DBus interface registered");
 
     g_application_hold(G_APPLICATION(app));
     log_info("launcher started");

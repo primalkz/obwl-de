@@ -37,8 +37,9 @@ show_icons    = true
 icon_size     = 16
 
 [modules.menu-button]
-# icon to show in the mac-style apple/menu button slot
-icon = "distributor-logo"
+# icon for the mac-style menu/launcher button
+# view-app-grid-symbolic is in Adwaita and most modern themes
+icon = "view-app-grid-symbolic"
 
 [modules.battery]
 show_percentage = true

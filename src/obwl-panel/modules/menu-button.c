@@ -17,7 +17,9 @@ static void on_menu_clicked(GtkButton *btn, gpointer data) {
 static GtkWidget *menu_button_build(GtkOrientation orient, toml_table_t *opts) {
     (void)orient;
 
-    const char *icon_name = config_str(opts, "icon", "distributor-logo");
+    // view-app-grid-symbolic is in Adwaita and most modern themes
+    // user can override with icon = "something-else" in panel.toml
+    const char *icon_name = config_str(opts, "icon", "view-app-grid-symbolic");
 
     GtkWidget *btn = gtk_button_new();
     gtk_widget_add_css_class(btn, "panel-menu-button");

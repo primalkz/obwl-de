@@ -177,26 +177,15 @@ static void handle_method(GDBusConnection *conn, const char *sender,
 
 static const GDBusInterfaceVTable vtable = { .method_call = handle_method };
 
-static void on_name_acquired(GDBusConnection *conn, const char *name, gpointer data) {
-    (void)name; (void)data;
-
-    static const char iface_xml[] =
-        "<node>"
-        "  <interface name='org.obwl.Osd'>"
-        "    <method name='Show'>"
-        "      <arg type='s' name='icon'  direction='in'/>"
-        "      <arg type='d' name='value' direction='in'/>"
-        "    </method>"
-        "  </interface>"
-        "</node>";
-
-    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
-    GError *err = NULL;
-    g_dbus_connection_register_object(conn, "/org/obwl/Osd",
-        node->interfaces[0], &vtable, NULL, NULL, &err);
-    g_dbus_node_info_unref(node);
-    if (err) { log_error("register: %s", err->message); g_error_free(err); }
-}
+static const char iface_xml[] =
+    "<node>"
+    "  <interface name='org.obwl.Osd'>"
+    "    <method name='Show'>"
+    "      <arg type='s' name='icon'  direction='in'/>"
+    "      <arg type='d' name='value' direction='in'/>"
+    "    </method>"
+    "  </interface>"
+    "</node>";
 
 static void build_osd_window(void) {
     g_win = GTK_WINDOW(gtk_window_new());
@@ -256,11 +245,14 @@ static void app_activate(GtkApplication *app, gpointer data) {
 
     build_osd_window();
 
-    g_bus_own_name(G_BUS_TYPE_SESSION,
-        "org.obwl.Osd",
-        G_BUS_NAME_OWNER_FLAGS_NONE,
-        NULL, on_name_acquired, NULL,
-        NULL, NULL);
+    GDBusConnection *conn = g_application_get_dbus_connection(G_APPLICATION(app));
+    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
+    GError *err = NULL;
+    g_dbus_connection_register_object(conn, "/org/obwl/Osd",
+        node->interfaces[0], &vtable, NULL, NULL, &err);
+    g_dbus_node_info_unref(node);
+    if (err) { log_error("register: %s", err->message); g_error_free(err); }
+    log_info("DBus interface registered");
 
     g_application_hold(G_APPLICATION(app));
 }

@@ -22,7 +22,6 @@ typedef struct {
 static GList  *g_outputs    = NULL;
 static char    g_image_path[1024] = "";
 static char    g_mode[32]   = "fill";  // fill | fit | center | tile | gradient
-static guint   g_dbus_owner = 0;
 static GDBusConnection *g_bus = NULL;
 
 // --- picture helpers ---
@@ -200,40 +199,19 @@ static const GDBusInterfaceVTable wallpaper_vtable = {
     .method_call = handle_method,
 };
 
-static void on_name_acquired(GDBusConnection *conn, const char *name, gpointer data) {
-    (void)name; (void)data;
-    g_bus = conn;
-
-    static const char iface_xml[] =
-        "<node>"
-        "  <interface name='org.obwl.Wallpaper'>"
-        "    <method name='Set'>"
-        "      <arg type='s' name='path' direction='in'/>"
-        "      <arg type='s' name='mode' direction='in'/>"
-        "    </method>"
-        "    <method name='GetImage'>"
-        "      <arg type='s' name='path' direction='out'/>"
-        "      <arg type='s' name='mode' direction='out'/>"
-        "    </method>"
-        "  </interface>"
-        "</node>";
-
-    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
-    GError *err = NULL;
-    g_dbus_connection_register_object(conn, WALLPAPER_PATH,
-        node->interfaces[0], &wallpaper_vtable, NULL, NULL, &err);
-    if (err) {
-        log_error("failed to register DBus object: %s", err->message);
-        g_error_free(err);
-    }
-    g_dbus_node_info_unref(node);
-    log_info("DBus service ready: %s", WALLPAPER_IFACE);
-}
-
-static void on_name_lost(GDBusConnection *conn, const char *name, gpointer data) {
-    (void)conn; (void)data;
-    log_warn("lost DBus name %s - another wallpaper daemon running?", name);
-}
+static const char iface_xml[] =
+    "<node>"
+    "  <interface name='org.obwl.Wallpaper'>"
+    "    <method name='Set'>"
+    "      <arg type='s' name='path' direction='in'/>"
+    "      <arg type='s' name='mode' direction='in'/>"
+    "    </method>"
+    "    <method name='GetImage'>"
+    "      <arg type='s' name='path' direction='out'/>"
+    "      <arg type='s' name='mode' direction='out'/>"
+    "    </method>"
+    "  </interface>"
+    "</node>";
 
 // --- startup ---
 
@@ -266,12 +244,18 @@ static void app_activate(GtkApplication *app, gpointer data) {
     // watch for monitor hotplug via the GListModel (GTK4 4.12+ way)
     g_signal_connect(monitors, "items-changed", G_CALLBACK(on_monitors_changed), NULL);
 
-    // own the DBus name
-    g_dbus_owner = g_bus_own_name(G_BUS_TYPE_SESSION,
-        "org.obwl.Wallpaper",
-        G_BUS_NAME_OWNER_FLAGS_NONE,
-        NULL, on_name_acquired, on_name_lost,
-        NULL, NULL);
+    // register the DBus object directly on the connection GtkApplication already owns
+    g_bus = g_application_get_dbus_connection(G_APPLICATION(app));
+    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
+    GError *err = NULL;
+    g_dbus_connection_register_object(g_bus, WALLPAPER_PATH,
+        node->interfaces[0], &wallpaper_vtable, NULL, NULL, &err);
+    if (err) {
+        log_error("failed to register DBus object: %s", err->message);
+        g_error_free(err);
+    }
+    g_dbus_node_info_unref(node);
+    log_info("DBus interface registered");
 
     // keep the app alive even though we have no "main window"
     g_application_hold(G_APPLICATION(app));
