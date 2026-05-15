@@ -1,10 +1,12 @@
 #include <gtk/gtk.h>
 #include <gtk4-layer-shell/gtk4-layer-shell.h>
+#include <gdk/wayland/gdkwayland.h>
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <stdbool.h>
 #include <string.h>
 #include <stdlib.h>
+#include <cairo/cairo.h>
 
 #include "common/log.h"
 #include "common/config.h"
@@ -54,6 +56,8 @@ static void update_all(void) {
 
 // --- output management ---
 
+static void on_wallpaper_realize(GtkWidget *widget, gpointer data);  // forward decl
+
 static WallpaperOutput *output_new(GdkMonitor *monitor) {
     WallpaperOutput *out = g_new0(WallpaperOutput, 1);
     out->monitor = monitor;
@@ -93,6 +97,8 @@ static WallpaperOutput *output_new(GdkMonitor *monitor) {
     );
     g_object_unref(css);
 
+    g_signal_connect(out->win, "realize", G_CALLBACK(on_wallpaper_realize), NULL);
+
     gtk_window_present(out->win);
     update_wallpaper_on_output(out);
 
@@ -105,6 +111,16 @@ static WallpaperOutput *output_new(GdkMonitor *monitor) {
 static void output_destroy(WallpaperOutput *out) {
     gtk_window_destroy(out->win);
     g_free(out);
+}
+
+static void on_wallpaper_realize(GtkWidget *widget, gpointer data) {
+    (void)data;
+    GdkSurface *surf = gtk_native_get_surface(GTK_NATIVE(widget));
+    if (!surf) return;
+    // empty region = no pointer input captured = right-click passes to labwc root menu
+    cairo_region_t *empty = cairo_region_create();
+    gdk_surface_set_input_region(surf, empty);
+    cairo_region_destroy(empty);
 }
 
 // --- monitor hotplug ---

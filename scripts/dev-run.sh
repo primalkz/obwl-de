@@ -12,6 +12,18 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$REPO/build"
 LOG="$REPO/dev-session.log"
 
+# kill any leftover obwl processes from a previous session
+obwl_kill() {
+    pkill -f "obwl-wallpaper|obwl-panel|obwl-launcher|obwl-notify|obwl-osd|obwl-idle|obwl-polkit|obwl-lock" 2>/dev/null || true
+    sleep 0.3
+}
+
+if [ "$1" = "--kill" ]; then
+    echo "killing leftover obwl processes..."
+    obwl_kill
+    exit 0
+fi
+
 if [ "$1" = "--build" ]; then
     shift
     [ ! -d "$BUILD" ] && meson setup "$BUILD"
@@ -27,6 +39,9 @@ if [ "$1" = "--init" ] || [ "$1" = "--reset" ]; then
     OBWL_DATA_DIR="$REPO/data/default-config" \
         "$BUILD/src/obwl-init-config/obwl-init-config"
 fi
+
+# always kill leftovers before starting a new session
+obwl_kill
 
 # build binaries path - every component in a single PATH prefix list
 BINPATH="\

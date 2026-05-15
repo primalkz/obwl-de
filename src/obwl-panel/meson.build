@@ -12,6 +12,7 @@ panel_src = files(
   'modules/battery.c',
   'modules/volume.c',
   'modules/network.c',
+  'modules/quick-settings.c',
 )
 
 dep_m = meson.get_compiler('c').find_library('m', required: true)

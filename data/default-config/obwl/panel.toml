@@ -13,13 +13,13 @@ opacity = 0.95
 # mac-style: apple menu on left, clock centered, status icons on right
 start  = ["menu-button", "active-app"]
 center = ["clock"]
-end    = ["tray", "workspaces", "battery", "volume", "network"]
+end    = ["battery", "volume", "network", "quick-settings"]
 
 [layout.windows]
 # windows-style: start button + taskbar on left, clock + tray on right
 start  = ["launcher-button", "window-list"]
 center = []
-end    = ["tray", "workspaces", "clock", "battery", "volume", "network"]
+end    = ["tray", "workspaces", "clock", "battery", "volume", "network", "quick-settings"]
 
 [layout.custom]
 # define your own layout here when preset = "custom"

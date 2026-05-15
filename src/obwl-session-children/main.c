@@ -105,6 +105,12 @@ int main(int argc, char *argv[]) {
             .respawn = true,
         },
         {
+            // launcher is a persistent singleton - panel buttons talk to it via DBus
+            .name    = "launcher",
+            .argv    = {"obwl-launcher", NULL},
+            .respawn = true,
+        },
+        {
             .name    = "notify",
             .argv    = {"obwl-notify", NULL},
             .respawn = true,

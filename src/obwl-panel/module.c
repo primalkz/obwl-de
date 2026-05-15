@@ -11,6 +11,7 @@ extern const ObwlModule module_active_app;
 extern const ObwlModule module_battery;
 extern const ObwlModule module_volume;
 extern const ObwlModule module_network;
+extern const ObwlModule module_quick_settings;
 
 const ObwlModule *obwl_modules[] = {
     &module_clock,
@@ -23,6 +24,7 @@ const ObwlModule *obwl_modules[] = {
     &module_battery,
     &module_volume,
     &module_network,
+    &module_quick_settings,
     NULL,
 };
 
