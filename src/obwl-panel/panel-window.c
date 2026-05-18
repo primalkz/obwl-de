@@ -20,10 +20,10 @@ struct PanelWindow {
     char     preset[32];
 };
 
-static const char PANEL_CSS[] =
-    // panel background - dark, slightly translucent, thin separator line
+// CSS is loaded from ~/.config/obwl/panel.css (installed from data/default-config)
+// fallback inline CSS ensures the panel is usable even without the file
+static const char PANEL_CSS_FALLBACK[] =
     "window.panel {"
-    "  background-color: alpha(#161616, 0.94);"
     "  border-bottom: 1px solid alpha(#ffffff, 0.10);"
     "  font-family: Inter, system-ui, sans-serif;"
     "  font-size: 13px;"
@@ -132,17 +132,32 @@ static const char PANEL_CSS[] =
     ".panel-tray { padding: 0 2px; }"
     ".panel-tray-item { border-radius: 5px; padding: 2px 4px; }"
     ".panel-tray-item:hover { background-color: alpha(#ffffff, 0.12); }"
-    ".panel-tray-item image { color: #ffffff; -gtk-icon-size: 16px; }"
+    ".panel-tray-item image { color: #f2f2f7; }"
     ;
 
 static void load_css(GtkWindow *win) {
+    GdkDisplay *display = gtk_widget_get_display(GTK_WIDGET(win));
+
+    // try the user's panel.css first
+    const char *css_path = config_path("panel.css");
     GtkCssProvider *css = gtk_css_provider_new();
-    gtk_css_provider_load_from_string(css, PANEL_CSS);
-    gtk_style_context_add_provider_for_display(
-        gtk_widget_get_display(GTK_WIDGET(win)),
-        GTK_STYLE_PROVIDER(css),
-        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION
-    );
+
+    GError *err = NULL;
+    GFile *f = g_file_new_for_path(css_path);
+    gtk_css_provider_load_from_file(css, f);
+    g_object_unref(f);
+    if (err) {
+        // file not found or parse error - fall back to built-in
+        log_debug("panel.css not loaded (%s), using fallback", err->message);
+        g_error_free(err);
+        g_object_unref(css);
+        css = gtk_css_provider_new();
+        gtk_css_provider_load_from_string(css, PANEL_CSS_FALLBACK);
+    }
+
+    // use USER priority so we beat the GTK theme (APPLICATION = 600, USER = 800)
+    gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(css),
+        GTK_STYLE_PROVIDER_PRIORITY_USER);
     g_object_unref(css);
 }
 

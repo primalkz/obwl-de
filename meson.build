@@ -85,6 +85,7 @@ install_data(
 )
 install_data(
   'data/default-config/obwl/panel.toml',
+  'data/default-config/obwl/panel.css',
   'data/default-config/obwl/theme.toml',
   'data/default-config/obwl/keybinds.toml',
   'data/default-config/obwl/idle.toml',

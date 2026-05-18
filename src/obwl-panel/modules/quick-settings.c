@@ -82,7 +82,6 @@ static GtkWidget *qs_tile(const char *icon_name, const char *label_txt,
 {
     GtkWidget *btn = gtk_button_new();
     gtk_widget_add_css_class(btn, "qs-tile");
-    gtk_widget_add_css_class(btn, "flat");
     gtk_widget_set_hexpand(btn, true);
 
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
@@ -215,7 +214,6 @@ static GtkWidget *build_qs_body(void) {
     gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
 
     GtkWidget *settings_btn = gtk_button_new_with_label("All Settings  →");
-    gtk_widget_add_css_class(settings_btn, "flat");
     gtk_widget_set_halign(settings_btn, GTK_ALIGN_CENTER);
     g_signal_connect(settings_btn, "clicked", G_CALLBACK(on_settings_clicked), NULL);
     gtk_box_append(GTK_BOX(box), settings_btn);
@@ -235,7 +233,6 @@ static GtkWidget *quick_settings_build(GtkOrientation orient, toml_table_t *opts
 
     GtkWidget *btn = gtk_menu_button_new();
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(btn), "emblem-system-symbolic");
-    gtk_widget_add_css_class(btn, "flat");
     gtk_widget_add_css_class(btn, "panel-qs-btn");
     gtk_widget_set_tooltip_text(btn, "Quick Settings");
 

@@ -80,7 +80,6 @@ static void on_toplevel_signal(GDBusConnection *conn, const char *sender,
         // create a button for this window
         GtkWidget *btn = gtk_button_new();
         gtk_widget_add_css_class(btn, "panel-window-button");
-        gtk_widget_add_css_class(btn, "flat");
 
         GtkWidget *label = gtk_label_new(title);
         gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);

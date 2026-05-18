@@ -67,7 +67,6 @@ static void on_new_item(GDBusConnection *conn, const char *sender,
 
     GtkWidget *btn = gtk_button_new();
     gtk_widget_add_css_class(btn, "panel-tray-item");
-    gtk_widget_add_css_class(btn, "flat");
 
     GtkWidget *icon = gtk_image_new_from_icon_name(icon_name);
     gtk_image_set_pixel_size(GTK_IMAGE(icon), 16);
