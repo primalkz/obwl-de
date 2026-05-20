@@ -4,102 +4,254 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <dirent.h>
+#include <sys/stat.h>
 
 #include "../common/log.h"
 #include "../common/config.h"
 #include "../common/ipc.h"
 
 /*
- * settings app — uses GTK4's own adwaita-style CSS variables so it looks
- * native with whatever the user's theme is. no hardcoded colors here.
+ * obwl settings — 2026-style preferences app.
+ * uses native GTK4 widgets and Adwaita CSS classes throughout.
+ * all changes apply live via DBus or file writes + labwc -r.
  */
 
-// signal all components to reload
-static void broadcast_reload(const char *scope) {
-    // the panel's Reload() DBus method re-reads panel.toml and re-builds
-    ipc_call("org.obwl.Panel", "/org/obwl/Panel", "org.obwl.Panel", "Reload", NULL);
+// ── helpers ───────────────────────────────────────────────────────────
 
-    if (strcmp(scope, "keybinds") == 0 || strcmp(scope, "appearance") == 0
-        || strcmp(scope, "all") == 0) {
+static void broadcast(const char *scope) {
+    ipc_call("org.obwl.Panel",    "/org/obwl/Panel",    "org.obwl.Panel",    "Reload", NULL);
+    ipc_call("org.obwl.Wallpaper","/org/obwl/Wallpaper","org.obwl.Wallpaper","Reload", NULL);
+    if (!scope || strcmp(scope, "panel") != 0)
         g_spawn_command_line_async("labwc -r", NULL);
-    }
 }
 
-// write a single key to a toml file, creating the section if needed
-static void set_toml_str(const char *path, const char *section,
+static void write_toml_str(const char *path, const char *section,
     const char *key, const char *value)
 {
     char *contents = NULL;
-    GError *err = NULL;
-
-    if (!g_file_get_contents(path, &contents, NULL, &err)) {
-        contents = g_strdup("");
-        if (err) { g_error_free(err); err = NULL; }
-    }
+    g_file_get_contents(path, &contents, NULL, NULL);
+    if (!contents) contents = g_strdup("");
 
     char *dir = g_path_get_dirname(path);
     g_mkdir_with_parents(dir, 0755);
     g_free(dir);
 
-    char *search_key = g_strdup_printf("%s = ", key);
-    char *new_line   = g_strdup_printf("%s = \"%s\"", key, value);
-
-    GString *out    = g_string_new("");
-    char   **lines  = g_strsplit(contents, "\n", -1);
-    bool    in_sec  = (section == NULL);
-    bool    found_sec = (section == NULL);
-    bool    wrote   = false;
+    char *sk  = g_strdup_printf("%s ", key);
+    char *nl  = g_strdup_printf("%s = \"%s\"", key, value);
+    GString *out = g_string_new("");
+    char **lines = g_strsplit(contents, "\n", -1);
+    bool in_sec = !section, found = !section, wrote = false;
 
     for (int i = 0; lines[i]; i++) {
         char *l = lines[i];
-
         if (l[0] == '[') {
-            char hdr[256];
-            snprintf(hdr, sizeof(hdr), "[%s]", section ?: "");
-            if (section && strcmp(l, hdr) == 0) {
-                in_sec = true; found_sec = true;
-            } else {
+            char h[256]; snprintf(h, sizeof(h), "[%s]", section ?: "");
+            if (section && strcmp(l, h) == 0) { in_sec = true; found = true; }
+            else {
                 if (in_sec && !wrote && section) {
-                    g_string_append_printf(out, "%s\n", new_line);
-                    wrote = true;
+                    g_string_append_printf(out, "%s\n", nl); wrote = true;
                 }
                 in_sec = false;
             }
         }
-
-        if (in_sec && !wrote && g_str_has_prefix(g_strstrip(l), search_key)) {
-            g_string_append_printf(out, "%s\n", new_line);
-            wrote = true;
-            continue;
+        if (in_sec && !wrote && g_str_has_prefix(g_strstrip(l), sk)) {
+            g_string_append_printf(out, "%s\n", nl); wrote = true; continue;
         }
-
         g_string_append_printf(out, "%s\n", l);
     }
-
     if (!wrote) {
-        if (!found_sec && section)
-            g_string_append_printf(out, "\n[%s]\n", section);
-        g_string_append_printf(out, "%s\n", new_line);
+        if (!found && section) g_string_append_printf(out, "\n[%s]\n", section);
+        g_string_append_printf(out, "%s\n", nl);
     }
 
     g_file_set_contents(path, out->str, -1, NULL);
-
-    g_strfreev(lines);
-    g_free(contents);
-    g_free(search_key);
-    g_free(new_line);
+    g_strfreev(lines); g_free(contents); g_free(sk); g_free(nl);
     g_string_free(out, true);
 }
 
-// ── appearance page ────────────────────────────────────────────────
-static void on_theme_selected(GtkDropDown *dd, GParamSpec *p, gpointer data) {
-    (void)p; (void)data;
-    const char *themes[] = {"obwl-dark", "obwl-light"};
-    guint sel = gtk_drop_down_get_selected(dd);
-    if (sel >= 2) return;
-    set_toml_str(config_path("theme.toml"), "appearance", "theme", themes[sel]);
-    broadcast_reload("appearance");
+static void write_toml_int(const char *path, const char *section,
+    const char *key, int value)
+{
+    char buf[32]; snprintf(buf, sizeof(buf), "%d", value);
+    char *nl = g_strdup_printf("%s = %s", key, buf);
+    char *contents = NULL;
+    g_file_get_contents(path, &contents, NULL, NULL);
+    if (!contents) contents = g_strdup("");
+    char *dir = g_path_get_dirname(path);
+    g_mkdir_with_parents(dir, 0755);
+    g_free(dir);
+
+    char *sk  = g_strdup_printf("%s ", key);
+    GString *out = g_string_new("");
+    char **lines = g_strsplit(contents, "\n", -1);
+    bool in_sec = !section, found = !section, wrote = false;
+
+    for (int i = 0; lines[i]; i++) {
+        char *l = lines[i];
+        if (l[0] == '[') {
+            char h[256]; snprintf(h, sizeof(h), "[%s]", section ?: "");
+            if (section && strcmp(l, h) == 0) { in_sec = true; found = true; }
+            else {
+                if (in_sec && !wrote && section) {
+                    g_string_append_printf(out, "%s\n", nl); wrote = true;
+                }
+                in_sec = false;
+            }
+        }
+        if (in_sec && !wrote && g_str_has_prefix(g_strstrip(l), sk)) {
+            g_string_append_printf(out, "%s\n", nl); wrote = true; continue;
+        }
+        g_string_append_printf(out, "%s\n", l);
+    }
+    if (!wrote) {
+        if (!found && section) g_string_append_printf(out, "\n[%s]\n", section);
+        g_string_append_printf(out, "%s\n", nl);
+    }
+
+    g_file_set_contents(path, out->str, -1, NULL);
+    g_strfreev(lines); g_free(contents); g_free(sk); g_free(nl);
+    g_string_free(out, true);
 }
+
+// write a key to GTK4 settings.ini - simple replacement
+static void write_gtk_setting(const char *key, const char *value) {
+    const char *home = getenv("HOME") ?: "/tmp";
+    char path[512];
+    snprintf(path, sizeof(path), "%s/.config/gtk-4.0/settings.ini", home);
+
+    char *contents = NULL;
+    g_file_get_contents(path, &contents, NULL, NULL);
+    if (!contents) contents = g_strdup("[Settings]\n");
+
+    char *sk  = g_strdup_printf("%s=", key);
+    char *sk2 = g_strdup_printf("%s =", key);
+    char *nl  = g_strdup_printf("%s=%s", key, value);
+    GString *out = g_string_new("");
+    char **lines = g_strsplit(contents, "\n", -1);
+    bool wrote = false;
+
+    for (int i = 0; lines[i]; i++) {
+        char *l = g_strstrip(lines[i]);
+        if (g_str_has_prefix(l, sk) || g_str_has_prefix(l, sk2)) {
+            if (!wrote) { g_string_append_printf(out, "%s\n", nl); wrote = true; }
+            continue;
+        }
+        g_string_append_printf(out, "%s\n", lines[i]);
+    }
+    if (!wrote) g_string_append_printf(out, "%s\n", nl);
+
+    char *dir = g_path_get_dirname(path);
+    g_mkdir_with_parents(dir, 0755);
+    g_free(dir);
+    g_file_set_contents(path, out->str, -1, NULL);
+    g_strfreev(lines); g_free(contents); g_free(sk); g_free(sk2); g_free(nl);
+    g_string_free(out, true);
+}
+
+
+// ── settings row helper ────────────────────────────────────────────
+static GtkWidget *srow(const char *label_txt, const char *sub_txt,
+    GtkWidget *control, int margin)
+{
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_set_margin_start(row, margin);
+    gtk_widget_set_margin_end(row, margin);
+    gtk_widget_set_margin_top(row, 10);
+    gtk_widget_set_margin_bottom(row, 10);
+
+    GtkWidget *lb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_widget_set_hexpand(lb, true);
+
+    GtkWidget *lbl = gtk_label_new(label_txt);
+    gtk_widget_set_halign(lbl, GTK_ALIGN_START);
+    gtk_box_append(GTK_BOX(lb), lbl);
+
+    if (sub_txt) {
+        GtkWidget *sub = gtk_label_new(sub_txt);
+        gtk_widget_set_halign(sub, GTK_ALIGN_START);
+        gtk_widget_add_css_class(sub, "caption");
+        gtk_widget_add_css_class(sub, "dim-label");
+        gtk_box_append(GTK_BOX(lb), sub);
+    }
+
+    gtk_box_append(GTK_BOX(row), lb);
+    if (control) gtk_box_append(GTK_BOX(row), control);
+    return row;
+}
+
+static GtkWidget *section_header(const char *title) {
+    GtkWidget *lbl = gtk_label_new(title);
+    gtk_widget_add_css_class(lbl, "heading");
+    gtk_widget_set_halign(lbl, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(lbl, 16);
+    gtk_widget_set_margin_bottom(lbl, 4);
+    return lbl;
+}
+
+static GtkWidget *make_group(void) {
+    GtkWidget *lb = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(lb), GTK_SELECTION_NONE);
+    gtk_widget_add_css_class(lb, "boxed-list");
+    return lb;
+}
+
+static void group_add(GtkWidget *group, GtkWidget *row) {
+    gtk_list_box_append(GTK_LIST_BOX(group), row);
+}
+
+// scan a dir for icon/cursor theme dirs (must have index.theme)
+static GList *scan_theme_dirs(const char *base, bool cursor_only) {
+    GList *result = NULL;
+    DIR *dp = opendir(base);
+    if (!dp) return NULL;
+    struct dirent *ent;
+    while ((ent = readdir(dp)) != NULL) {
+        if (ent->d_name[0] == '.') continue;
+        char path[512];
+        snprintf(path, sizeof(path), "%s/%s/index.theme", base, ent->d_name);
+        struct stat st;
+        if (stat(path, &st) != 0) continue;
+        if (cursor_only) {
+            char cp[512];
+            snprintf(cp, sizeof(cp), "%s/%s/cursors", base, ent->d_name);
+            if (stat(cp, &st) != 0) continue;
+        }
+        result = g_list_append(result, g_strdup(ent->d_name));
+    }
+    closedir(dp);
+    return result;
+}
+
+// ── standalone callbacks (no lambdas in C) ────────────────────────
+
+static void on_cursor_size_changed(GtkSpinButton *s, gpointer d) {
+    (void)d;
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%d", (int)gtk_spin_button_get_value(s));
+    write_gtk_setting("gtk-cursor-theme-size", buf);
+}
+
+static void on_edit_css_clicked(GtkButton *b, gpointer d) {
+    (void)b; (void)d;
+    const char *path = config_path("panel.css");
+    char cmd[512];
+    snprintf(cmd, sizeof(cmd), "xdg-open \"%s\"", path);
+    g_spawn_command_line_async(cmd, NULL);
+}
+
+static void on_idle_spin_changed(GtkSpinButton *s, gpointer data) {
+    write_toml_int(config_path("idle.toml"), "idle",
+        (const char *)data, (int)gtk_spin_button_get_value(s));
+}
+
+// GClosureNotify wrapper so g_free can be used as the destroy callback
+static void closure_free(gpointer data, GClosure *closure) {
+    (void)closure;
+    g_free(data);
+}
+
+// ── Appearance page ────────────────────────────────────────────────
 
 static void on_wallpaper_chosen(GObject *src, GAsyncResult *res, gpointer data) {
     (void)data;
@@ -108,320 +260,649 @@ static void on_wallpaper_chosen(GObject *src, GAsyncResult *res, gpointer data) 
     char *path = g_file_get_path(file);
     if (path) {
         ipc_call("org.obwl.Wallpaper", "/org/obwl/Wallpaper",
-            "org.obwl.Wallpaper", "Set",
-            g_variant_new("(ss)", path, "fill"));
-        // persist for next session
-        set_toml_str(config_path("wallpaper.toml"), NULL, "image", path);
-        set_toml_str(config_path("wallpaper.toml"), NULL, "mode", "fill");
+            "org.obwl.Wallpaper", "Set", g_variant_new("(ss)", path, "fill"));
+        write_toml_str(config_path("wallpaper.toml"), NULL, "image", path);
+        write_toml_str(config_path("wallpaper.toml"), NULL, "mode",  "fill");
         g_free(path);
     }
     g_object_unref(file);
 }
 
-static void on_wallpaper_btn_clicked(GtkButton *btn, gpointer data) {
+static void on_wallpaper_btn(GtkButton *btn, gpointer data) {
     GtkWindow *parent = GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(btn)));
     GtkFileDialog *dlg = gtk_file_dialog_new();
     gtk_file_dialog_set_title(dlg, "Choose Wallpaper");
-
-    GtkFileFilter *filter = gtk_file_filter_new();
-    gtk_file_filter_set_name(filter, "Images");
-    gtk_file_filter_add_mime_type(filter, "image/*");
-    GListStore *filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
-    g_list_store_append(filters, filter);
-    gtk_file_dialog_set_filters(dlg, G_LIST_MODEL(filters));
-
+    GtkFileFilter *f = gtk_file_filter_new();
+    gtk_file_filter_set_name(f, "Images");
+    gtk_file_filter_add_mime_type(f, "image/*");
+    GListStore *fl = g_list_store_new(GTK_TYPE_FILE_FILTER);
+    g_list_store_append(fl, f);
+    gtk_file_dialog_set_filters(dlg, G_LIST_MODEL(fl));
     gtk_file_dialog_open(dlg, parent, NULL, on_wallpaper_chosen, data);
-    g_object_unref(filter);
-    g_object_unref(filters);
-    g_object_unref(dlg);
+    g_object_unref(f); g_object_unref(fl); g_object_unref(dlg);
 }
 
-// helper: one settings row with label + widget
-static GtkWidget *settings_row(const char *label_txt, const char *sublabel_txt,
-    GtkWidget *control)
-{
-    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_widget_set_margin_top(row, 4);
-    gtk_widget_set_margin_bottom(row, 4);
+static void on_icon_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
+    (void)p;
+    GListModel *model = gtk_drop_down_get_model(dd);
+    guint sel = gtk_drop_down_get_selected(dd);
+    if (sel == GTK_INVALID_LIST_POSITION) return;
+    GtkStringObject *obj = GTK_STRING_OBJECT(g_list_model_get_item(model, sel));
+    const char *name = gtk_string_object_get_string(obj);
+    write_gtk_setting("gtk-icon-theme-name", name);
+    // tell running GTK4 apps to reload icons
+    GtkSettings *settings = gtk_settings_get_default();
+    g_object_set(settings, "gtk-icon-theme-name", name, NULL);
+    (void)data;
+}
 
-    GtkWidget *lb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-    gtk_widget_set_hexpand(lb, true);
-    GtkWidget *lbl = gtk_label_new(label_txt);
-    gtk_widget_set_halign(lbl, GTK_ALIGN_START);
-    gtk_box_append(GTK_BOX(lb), lbl);
-    if (sublabel_txt) {
-        GtkWidget *sub = gtk_label_new(sublabel_txt);
-        gtk_widget_set_halign(sub, GTK_ALIGN_START);
-        gtk_widget_add_css_class(sub, "caption");
-        gtk_widget_add_css_class(sub, "dim-label");
-        gtk_box_append(GTK_BOX(lb), sub);
-    }
-    gtk_box_append(GTK_BOX(row), lb);
-    gtk_box_append(GTK_BOX(row), control);
-    return row;
+static void on_cursor_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
+    (void)p; (void)data;
+    GListModel *model = gtk_drop_down_get_model(dd);
+    guint sel = gtk_drop_down_get_selected(dd);
+    if (sel == GTK_INVALID_LIST_POSITION) return;
+    GtkStringObject *obj = GTK_STRING_OBJECT(g_list_model_get_item(model, sel));
+    const char *name = gtk_string_object_get_string(obj);
+    write_gtk_setting("gtk-cursor-theme-name", name);
+    GtkSettings *settings = gtk_settings_get_default();
+    g_object_set(settings, "gtk-cursor-theme-name", name, NULL);
 }
 
 static GtkWidget *build_appearance_page(void) {
-    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_widget_set_margin_start(page, 20);
-    gtk_widget_set_margin_end(page, 20);
+    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_margin_start(page, 24);
+    gtk_widget_set_margin_end(page, 24);
     gtk_widget_set_margin_top(page, 20);
     gtk_widget_set_margin_bottom(page, 20);
 
-    GtkWidget *header = gtk_label_new("Appearance");
-    gtk_widget_add_css_class(header, "title-2");
-    gtk_widget_set_halign(header, GTK_ALIGN_START);
-    gtk_widget_set_margin_bottom(header, 8);
-    gtk_box_append(GTK_BOX(page), header);
+    GtkWidget *title = gtk_label_new("Appearance");
+    gtk_widget_add_css_class(title, "title-2");
+    gtk_widget_set_halign(title, GTK_ALIGN_START);
+    gtk_widget_set_margin_bottom(title, 16);
+    gtk_box_append(GTK_BOX(page), title);
 
-    // use GtkListBox with GtkBox rows - native GTK4 look
-    GtkWidget *group = gtk_list_box_new();
-    gtk_list_box_set_selection_mode(GTK_LIST_BOX(group), GTK_SELECTION_NONE);
-    gtk_widget_add_css_class(group, "boxed-list");
-    gtk_box_append(GTK_BOX(page), group);
+    // ── wallpaper ──
+    gtk_box_append(GTK_BOX(page), section_header("Wallpaper"));
+    GtkWidget *wp_group = make_group();
 
-    // theme
-    GtkWidget *combo = gtk_drop_down_new_from_strings(
-        (const char *[]){"obwl-dark", "obwl-light", NULL});
-    g_signal_connect(combo, "notify::selected", G_CALLBACK(on_theme_selected), NULL);
-    GtkWidget *row1 = settings_row("Window Theme", "Decoration theme for labwc windows", combo);
-    gtk_widget_set_margin_start(row1, 12);
-    gtk_widget_set_margin_end(row1, 12);
-    gtk_list_box_append(GTK_LIST_BOX(group), row1);
-
-    // wallpaper
-    GtkWidget *wp_btn = gtk_button_new_with_label("Choose…");
+    GtkWidget *wp_btn = gtk_button_new_with_label("Choose Image…");
     gtk_widget_add_css_class(wp_btn, "suggested-action");
-    g_signal_connect(wp_btn, "clicked", G_CALLBACK(on_wallpaper_btn_clicked), NULL);
-    GtkWidget *row2 = settings_row("Wallpaper", "Background image", wp_btn);
-    gtk_widget_set_margin_start(row2, 12);
-    gtk_widget_set_margin_end(row2, 12);
-    gtk_list_box_append(GTK_LIST_BOX(group), row2);
+    g_signal_connect(wp_btn, "clicked", G_CALLBACK(on_wallpaper_btn), NULL);
+
+    // show current wallpaper path
+    toml_table_t *wpcfg = config_load(config_path("wallpaper.toml"));
+    const char *cur_wp = config_str(wpcfg, "image", "Not set");
+    char *wp_short = g_path_get_basename(cur_wp);
+    char *wp_sub   = g_strdup_printf("Current: %s", *cur_wp ? wp_short : "none");
+    g_free(wp_short);
+    config_free(wpcfg);
+
+    group_add(wp_group, srow("Background Image", wp_sub, wp_btn, 16));
+    g_free(wp_sub);
+
+    // wallpaper mode
+    GtkWidget *mode_dd = gtk_drop_down_new_from_strings(
+        (const char *[]){"Fill", "Fit", "Center", "Tile", NULL});
+    group_add(wp_group, srow("Display Mode",
+        "How the image is scaled to fit the screen", mode_dd, 16));
+
+    gtk_box_append(GTK_BOX(page), wp_group);
+
+    // ── icon theme ──
+    gtk_box_append(GTK_BOX(page), section_header("Icons & Cursor"));
+    GtkWidget *ic_group = make_group();
+
+    // collect all installed icon themes
+    GList *icon_themes = NULL;
+    const char *icon_dirs[] = {
+        "/usr/share/icons",
+        g_strdup_printf("%s/.local/share/icons", getenv("HOME") ?: "/tmp"),
+        NULL
+    };
+    for (int i = 0; icon_dirs[i]; i++) {
+        GList *t = scan_theme_dirs(icon_dirs[i], false);
+        icon_themes = g_list_concat(icon_themes, t);
+    }
+    icon_themes = g_list_sort(icon_themes, (GCompareFunc)strcmp);
+
+    GtkStringList *icon_list = gtk_string_list_new(NULL);
+    guint icon_sel = 0;
+    GtkSettings *gset = gtk_settings_get_default();
+    char *cur_icon = NULL;
+    g_object_get(gset, "gtk-icon-theme-name", &cur_icon, NULL);
+    guint ic_idx = 0;
+    for (GList *l = icon_themes; l; l = l->next, ic_idx++) {
+        gtk_string_list_append(icon_list, l->data);
+        if (cur_icon && strcmp(l->data, cur_icon) == 0) icon_sel = ic_idx;
+    }
+    g_free(cur_icon);
+    g_list_free_full(icon_themes, g_free);
+
+    GtkWidget *icon_dd = gtk_drop_down_new(G_LIST_MODEL(icon_list), NULL);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(icon_dd), icon_sel);
+    g_signal_connect(icon_dd, "notify::selected",
+        G_CALLBACK(on_icon_theme_changed), NULL);
+    group_add(ic_group, srow("Icon Theme", "Theme for application icons", icon_dd, 16));
+
+    // cursor themes
+    GList *cursor_themes = NULL;
+    for (int i = 0; icon_dirs[i]; i++) {
+        GList *t = scan_theme_dirs(icon_dirs[i], true);
+        cursor_themes = g_list_concat(cursor_themes, t);
+    }
+    cursor_themes = g_list_sort(cursor_themes, (GCompareFunc)strcmp);
+
+    GtkStringList *cur_list = gtk_string_list_new(NULL);
+    guint cur_sel = 0;
+    char *cur_cursor = NULL;
+    g_object_get(gset, "gtk-cursor-theme-name", &cur_cursor, NULL);
+    guint cu_idx = 0;
+    for (GList *l = cursor_themes; l; l = l->next, cu_idx++) {
+        gtk_string_list_append(cur_list, l->data);
+        if (cur_cursor && strcmp(l->data, cur_cursor) == 0) cur_sel = cu_idx;
+    }
+    g_free(cur_cursor);
+    g_list_free_full(cursor_themes, g_free);
+
+    GtkWidget *cursor_dd = gtk_drop_down_new(G_LIST_MODEL(cur_list), NULL);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(cursor_dd), cur_sel);
+    g_signal_connect(cursor_dd, "notify::selected",
+        G_CALLBACK(on_cursor_theme_changed), NULL);
+
+    // cursor size
+    int cur_size_val = 24;
+    GtkWidget *cursor_sz = gtk_spin_button_new_with_range(16, 64, 4);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(cursor_sz), cur_size_val);
+    g_signal_connect(cursor_sz, "value-changed",
+        G_CALLBACK(on_cursor_size_changed), NULL);
+
+    group_add(ic_group, srow("Cursor Theme",  "Mouse pointer appearance", cursor_dd,  16));
+    group_add(ic_group, srow("Cursor Size",   "Size in pixels",           cursor_sz,  16));
+
+    gtk_box_append(GTK_BOX(page), ic_group);
 
     return page;
 }
 
-// ── panel page ────────────────────────────────────────────────────
-static void on_edge_selected(GtkDropDown *dd, GParamSpec *p, gpointer data) {
+// ── Fonts page ─────────────────────────────────────────────────────
+
+static void on_font_changed(GtkFontDialogButton *btn, GParamSpec *p, gpointer data) {
+    (void)p;
+    const char *key = data;  // "gtk-font-name" or "gtk-monospace-font-name"
+    PangoFontDescription *desc = gtk_font_dialog_button_get_font_desc(btn);
+    if (!desc) return;
+    char *font_str = pango_font_description_to_string(desc);
+    write_gtk_setting(key, font_str);
+    GtkSettings *s = gtk_settings_get_default();
+    if (strcmp(key, "gtk-font-name") == 0)
+        g_object_set(s, "gtk-font-name", font_str, NULL);
+    g_free(font_str);
+}
+
+static GtkWidget *make_font_btn(const char *gtk_key) {
+    GtkSettings *s = gtk_settings_get_default();
+    char *font_str = NULL;
+    g_object_get(s, gtk_key, &font_str, NULL);
+
+    GtkFontDialog *dlg = gtk_font_dialog_new();
+    GtkWidget *btn = gtk_font_dialog_button_new(dlg);
+    g_object_unref(dlg);
+
+    if (font_str && *font_str) {
+        PangoFontDescription *desc = pango_font_description_from_string(font_str);
+        gtk_font_dialog_button_set_font_desc(GTK_FONT_DIALOG_BUTTON(btn), desc);
+        pango_font_description_free(desc);
+    }
+    g_free(font_str);
+
+    g_signal_connect(btn, "notify::font-desc",
+        G_CALLBACK(on_font_changed), (gpointer)gtk_key);
+    return btn;
+}
+
+static void on_hint_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
     (void)p; (void)data;
-    const char *vals[] = {"top", "bottom", "left", "right"};
+    const char *vals[] = {"none", "slight", "medium", "full"};
     guint sel = gtk_drop_down_get_selected(dd);
     if (sel >= 4) return;
-    set_toml_str(config_path("panel.toml"), "panel", "edge", vals[sel]);
-    broadcast_reload("panel");
+    write_gtk_setting("gtk-xft-hintstyle", vals[sel]);
+    write_gtk_setting("gtk-xft-hinting",   sel == 0 ? "0" : "1");
+    g_spawn_command_line_async("fc-cache -f", NULL);
 }
 
-static void on_preset_selected(GtkDropDown *dd, GParamSpec *p, gpointer data) {
+static void on_aa_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
     (void)p; (void)data;
-    const char *vals[] = {"mac", "windows", "custom"};
     guint sel = gtk_drop_down_get_selected(dd);
     if (sel >= 3) return;
-    set_toml_str(config_path("panel.toml"), "panel", "preset", vals[sel]);
-    broadcast_reload("panel");
+    write_gtk_setting("gtk-xft-antialias", sel == 0 ? "0" : "1");
+    write_gtk_setting("gtk-xft-rgba",      sel == 2 ? "rgb" : "none");
 }
 
-static void on_panel_size_changed(GtkSpinButton *spin, gpointer data) {
+static void on_dpi_changed(GtkSpinButton *spin, gpointer data) {
     (void)data;
-    int val = (int)gtk_spin_button_get_value(spin);
-    char buf[16];
-    snprintf(buf, sizeof(buf), "%d", val);
-    // write as raw integer, not string
-    const char *path = config_path("panel.toml");
-    char *contents = NULL;
-    g_file_get_contents(path, &contents, NULL, NULL);
-    if (!contents) contents = g_strdup("");
-
-    // simple replace for the size key
-    char *search = g_strdup("size = ");
-    char *new_line = g_strdup_printf("size = %d", val);
-    GString *out = g_string_new("");
-    char **lines = g_strsplit(contents, "\n", -1);
-    bool in_panel = false, wrote = false;
-    for (int i = 0; lines[i]; i++) {
-        if (strcmp(lines[i], "[panel]") == 0) in_panel = true;
-        else if (lines[i][0] == '[') in_panel = false;
-        if (in_panel && !wrote && g_str_has_prefix(g_strstrip(lines[i]), search)) {
-            g_string_append_printf(out, "%s\n", new_line);
-            wrote = true;
-            continue;
-        }
-        g_string_append_printf(out, "%s\n", lines[i]);
-    }
-    if (!wrote) g_string_append_printf(out, "%s\n", new_line);
-    g_file_set_contents(path, out->str, -1, NULL);
-    g_strfreev(lines); g_free(contents); g_free(search); g_free(new_line);
-    g_string_free(out, true);
-
-    broadcast_reload("panel");
+    int dpi = (int)gtk_spin_button_get_value(spin);
+    // GTK4 stores DPI * 1024 in the settings
+    char buf[32]; snprintf(buf, sizeof(buf), "%d", dpi * 1024);
+    write_gtk_setting("gtk-xft-dpi", buf);
 }
 
-static GtkWidget *build_panel_page(void) {
-    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_widget_set_margin_start(page, 20);
-    gtk_widget_set_margin_end(page, 20);
+static GtkWidget *build_fonts_page(void) {
+    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_margin_start(page, 24);
+    gtk_widget_set_margin_end(page, 24);
     gtk_widget_set_margin_top(page, 20);
     gtk_widget_set_margin_bottom(page, 20);
 
-    GtkWidget *header = gtk_label_new("Panel");
-    gtk_widget_add_css_class(header, "title-2");
-    gtk_widget_set_halign(header, GTK_ALIGN_START);
-    gtk_widget_set_margin_bottom(header, 8);
-    gtk_box_append(GTK_BOX(page), header);
+    GtkWidget *title = gtk_label_new("Fonts");
+    gtk_widget_add_css_class(title, "title-2");
+    gtk_widget_set_halign(title, GTK_ALIGN_START);
+    gtk_widget_set_margin_bottom(title, 16);
+    gtk_box_append(GTK_BOX(page), title);
 
-    const char *panel_cfg_path = config_path("panel.toml");
-    toml_table_t *cfg = config_load(panel_cfg_path);
+    // ── font families ──
+    gtk_box_append(GTK_BOX(page), section_header("Font Families"));
+    GtkWidget *fam_group = make_group();
+
+    group_add(fam_group, srow("Interface Font",
+        "Used in menus, labels, and UI text",
+        make_font_btn("gtk-font-name"), 16));
+
+    group_add(fam_group, srow("Monospace Font",
+        "Used in terminals and code editors",
+        make_font_btn("gtk-monospace-font-name"), 16));
+
+    gtk_box_append(GTK_BOX(page), fam_group);
+
+    // ── rendering ──
+    gtk_box_append(GTK_BOX(page), section_header("Rendering Quality"));
+    GtkWidget *rend_group = make_group();
+
+    // anti-aliasing
+    GtkWidget *aa_dd = gtk_drop_down_new_from_strings(
+        (const char *[]){"None", "Grayscale", "Subpixel (RGB)", NULL});
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(aa_dd), 2);  // default RGB
+    g_signal_connect(aa_dd, "notify::selected", G_CALLBACK(on_aa_changed), NULL);
+    group_add(rend_group, srow("Antialiasing",
+        "Font smoothing method — Subpixel is sharpest on LCD", aa_dd, 16));
+
+    // hinting
+    GtkWidget *hint_dd = gtk_drop_down_new_from_strings(
+        (const char *[]){"None", "Slight", "Medium", "Full", NULL});
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(hint_dd), 1);  // default slight
+    g_signal_connect(hint_dd, "notify::selected", G_CALLBACK(on_hint_changed), NULL);
+    group_add(rend_group, srow("Hinting",
+        "Slight gives macOS-like natural shapes", hint_dd, 16));
+
+    // DPI
+    GtkSettings *s = gtk_settings_get_default();
+    int stored_dpi = 0;
+    g_object_get(s, "gtk-xft-dpi", &stored_dpi, NULL);
+    int display_dpi = stored_dpi > 0 ? stored_dpi / 1024 : 96;
+
+    GtkWidget *dpi_spin = gtk_spin_button_new_with_range(72, 300, 1);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(dpi_spin), display_dpi);
+    g_signal_connect(dpi_spin, "value-changed", G_CALLBACK(on_dpi_changed), NULL);
+    group_add(rend_group, srow("DPI",
+        "Text density — 96 is standard, 192 for HiDPI", dpi_spin, 16));
+
+    gtk_box_append(GTK_BOX(page), rend_group);
+
+    // info box
+    GtkWidget *info = gtk_label_new(
+        "Font changes apply to new windows. Reload apps to see the effect.");
+    gtk_widget_add_css_class(info, "caption");
+    gtk_widget_add_css_class(info, "dim-label");
+    gtk_widget_set_halign(info, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(info, 8);
+    gtk_box_append(GTK_BOX(page), info);
+
+    return page;
+}
+
+// ── Panel page ─────────────────────────────────────────────────────
+
+static void on_edge(GtkDropDown *dd, GParamSpec *p, gpointer data) {
+    (void)p; (void)data;
+    const char *v[] = {"top","bottom","left","right"};
+    guint s = gtk_drop_down_get_selected(dd);
+    if (s >= 4) return;
+    write_toml_str(config_path("panel.toml"), "panel", "edge", v[s]);
+    broadcast("panel");
+}
+
+static void on_preset(GtkDropDown *dd, GParamSpec *p, gpointer data) {
+    (void)p; (void)data;
+    const char *v[] = {"mac","windows","custom"};
+    guint s = gtk_drop_down_get_selected(dd);
+    if (s >= 3) return;
+    write_toml_str(config_path("panel.toml"), "panel", "preset", v[s]);
+    broadcast("panel");
+}
+
+static void on_panel_h(GtkSpinButton *spin, gpointer data) {
+    (void)data;
+    write_toml_int(config_path("panel.toml"), "panel", "size",
+        (int)gtk_spin_button_get_value(spin));
+    broadcast("panel");
+}
+
+static GtkWidget *build_panel_page(void) {
+    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_margin_start(page, 24);
+    gtk_widget_set_margin_end(page, 24);
+    gtk_widget_set_margin_top(page, 20);
+    gtk_widget_set_margin_bottom(page, 20);
+
+    GtkWidget *title = gtk_label_new("Panel");
+    gtk_widget_add_css_class(title, "title-2");
+    gtk_widget_set_halign(title, GTK_ALIGN_START);
+    gtk_widget_set_margin_bottom(title, 16);
+    gtk_box_append(GTK_BOX(page), title);
+
+    toml_table_t *cfg  = config_load(config_path("panel.toml"));
     toml_table_t *pcfg = config_table(cfg, "panel");
 
-    GtkWidget *group = gtk_list_box_new();
-    gtk_list_box_set_selection_mode(GTK_LIST_BOX(group), GTK_SELECTION_NONE);
-    gtk_widget_add_css_class(group, "boxed-list");
-    gtk_box_append(GTK_BOX(page), group);
+    // ── layout ──
+    gtk_box_append(GTK_BOX(page), section_header("Layout"));
+    GtkWidget *layout_group = make_group();
 
-    // edge
-    GtkWidget *edge_combo = gtk_drop_down_new_from_strings(
+    // position
+    GtkWidget *edge_dd = gtk_drop_down_new_from_strings(
         (const char *[]){"Top", "Bottom", "Left", "Right", NULL});
     const char *cur_edge = config_str(pcfg, "edge", "top");
-    const char *edge_vals[] = {"top", "bottom", "left", "right"};
-    for (int i = 0; i < 4; i++) {
-        if (strcmp(cur_edge, edge_vals[i]) == 0) {
-            gtk_drop_down_set_selected(GTK_DROP_DOWN(edge_combo), i);
-            break;
-        }
-    }
-    g_signal_connect(edge_combo, "notify::selected", G_CALLBACK(on_edge_selected), NULL);
-    GtkWidget *r1 = settings_row("Position", "Which screen edge the panel docks to", edge_combo);
-    gtk_widget_set_margin_start(r1, 12); gtk_widget_set_margin_end(r1, 12);
-    gtk_list_box_append(GTK_LIST_BOX(group), r1);
+    const char *ev[] = {"top","bottom","left","right"};
+    for (int i = 0; i < 4; i++)
+        if (strcmp(cur_edge, ev[i]) == 0)
+            { gtk_drop_down_set_selected(GTK_DROP_DOWN(edge_dd), i); break; }
+    g_signal_connect(edge_dd, "notify::selected", G_CALLBACK(on_edge), NULL);
+    group_add(layout_group,
+        srow("Position", "Which screen edge the panel docks to", edge_dd, 16));
 
     // layout preset
-    GtkWidget *preset_combo = gtk_drop_down_new_from_strings(
-        (const char *[]){"Mac", "Windows", "Custom", NULL});
-    const char *cur_preset = config_str(pcfg, "preset", "mac");
-    if (strcmp(cur_preset, "windows") == 0)
-        gtk_drop_down_set_selected(GTK_DROP_DOWN(preset_combo), 1);
-    else if (strcmp(cur_preset, "custom") == 0)
-        gtk_drop_down_set_selected(GTK_DROP_DOWN(preset_combo), 2);
-    g_signal_connect(preset_combo, "notify::selected", G_CALLBACK(on_preset_selected), NULL);
-    GtkWidget *r2 = settings_row("Layout", "Mac = centered clock, Windows = taskbar left", preset_combo);
-    gtk_widget_set_margin_start(r2, 12); gtk_widget_set_margin_end(r2, 12);
-    gtk_list_box_append(GTK_LIST_BOX(group), r2);
+    GtkWidget *pr_dd = gtk_drop_down_new_from_strings(
+        (const char *[]){"Mac  (centered clock, app name left)", "Windows  (taskbar left)", "Custom", NULL});
+    const char *cur_pr = config_str(pcfg, "preset", "mac");
+    if (strcmp(cur_pr, "windows") == 0)     gtk_drop_down_set_selected(GTK_DROP_DOWN(pr_dd), 1);
+    else if (strcmp(cur_pr, "custom") == 0) gtk_drop_down_set_selected(GTK_DROP_DOWN(pr_dd), 2);
+    g_signal_connect(pr_dd, "notify::selected", G_CALLBACK(on_preset), NULL);
+    group_add(layout_group,
+        srow("Style", "Choose between macOS or Windows panel layout", pr_dd, 16));
 
-    // panel height
-    long cur_size = config_int(pcfg, "size", 32);
-    GtkWidget *spin = gtk_spin_button_new_with_range(24, 64, 2);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(spin), (double)cur_size);
-    g_signal_connect(spin, "value-changed", G_CALLBACK(on_panel_size_changed), NULL);
-    GtkWidget *r3 = settings_row("Height", "Panel height in pixels", spin);
-    gtk_widget_set_margin_start(r3, 12); gtk_widget_set_margin_end(r3, 12);
-    gtk_list_box_append(GTK_LIST_BOX(group), r3);
+    // height
+    GtkWidget *h_spin = gtk_spin_button_new_with_range(24, 64, 2);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(h_spin),
+        (double)config_int(pcfg, "size", 32));
+    g_signal_connect(h_spin, "value-changed", G_CALLBACK(on_panel_h), NULL);
+    group_add(layout_group,
+        srow("Height", "Panel thickness in pixels (applies live)", h_spin, 16));
+
+    gtk_box_append(GTK_BOX(page), layout_group);
+
+    // ── customize panel CSS ──
+    gtk_box_append(GTK_BOX(page), section_header("Style"));
+    GtkWidget *style_group = make_group();
+
+    // open panel.css in default editor
+    GtkWidget *css_btn = gtk_button_new_with_label("Edit panel.css");
+    g_signal_connect(css_btn, "clicked", G_CALLBACK(on_edit_css_clicked), NULL);
+    group_add(style_group,
+        srow("Custom CSS", "Edit ~/.config/obwl/panel.css directly", css_btn, 16));
+
+    gtk_box_append(GTK_BOX(page), style_group);
+    config_free(cfg);
+
+    return page;
+}
+
+// ── Power / Idle page ──────────────────────────────────────────────
+
+static GtkWidget *build_power_page(void) {
+    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_margin_start(page, 24);
+    gtk_widget_set_margin_end(page, 24);
+    gtk_widget_set_margin_top(page, 20);
+    gtk_widget_set_margin_bottom(page, 20);
+
+    GtkWidget *title = gtk_label_new("Power & Idle");
+    gtk_widget_add_css_class(title, "title-2");
+    gtk_widget_set_halign(title, GTK_ALIGN_START);
+    gtk_widget_set_margin_bottom(title, 16);
+    gtk_box_append(GTK_BOX(page), title);
+
+    toml_table_t *cfg     = config_load(config_path("idle.toml"));
+    toml_table_t *idlecfg = config_table(cfg, "idle");
+
+    gtk_box_append(GTK_BOX(page), section_header("Screen Timeouts"));
+    GtkWidget *g1 = make_group();
+
+    struct { const char *label; const char *sub; const char *key; long def; } rows[] = {
+        {"Dim screen after",    "Seconds of inactivity before dimming", "dim_sec",     120},
+        {"Lock screen after",   "Seconds before requiring password",     "lock_sec",    300},
+        {"Display off after",   "Seconds before turning off displays",   "dpms_sec",    600},
+        {"Suspend after",       "Seconds before system suspend (0 = never)", "suspend_sec", 1800},
+    };
+
+    for (int i = 0; i < 4; i++) {
+        GtkWidget *spin = gtk_spin_button_new_with_range(0, 7200, 30);
+        gtk_spin_button_set_value(GTK_SPIN_BUTTON(spin),
+            (double)config_int(idlecfg, rows[i].key, rows[i].def));
+
+        // capture key string for callback
+        char *key_copy = g_strdup(rows[i].key);
+        g_signal_connect_data(spin, "value-changed",
+            G_CALLBACK(on_idle_spin_changed),
+            key_copy, closure_free, 0);
+
+        group_add(g1, srow(rows[i].label, rows[i].sub, spin, 16));
+    }
+
+    gtk_box_append(GTK_BOX(page), g1);
+
+    GtkWidget *info = gtk_label_new("Changes take effect after the idle daemon restarts.");
+    gtk_widget_add_css_class(info, "caption");
+    gtk_widget_add_css_class(info, "dim-label");
+    gtk_widget_set_halign(info, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(info, 8);
+    gtk_box_append(GTK_BOX(page), info);
 
     config_free(cfg);
     return page;
 }
 
-// ── about page ─────────────────────────────────────────────────────
+// ── Desktop page ───────────────────────────────────────────────────
+
+static GtkWidget *build_desktop_page(void) {
+    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_margin_start(page, 24);
+    gtk_widget_set_margin_end(page, 24);
+    gtk_widget_set_margin_top(page, 20);
+    gtk_widget_set_margin_bottom(page, 20);
+
+    GtkWidget *title = gtk_label_new("Desktop");
+    gtk_widget_add_css_class(title, "title-2");
+    gtk_widget_set_halign(title, GTK_ALIGN_START);
+    gtk_widget_set_margin_bottom(title, 16);
+    gtk_box_append(GTK_BOX(page), title);
+
+    gtk_box_append(GTK_BOX(page), section_header("Workspaces"));
+    GtkWidget *g1 = make_group();
+
+    GtkWidget *ws_spin = gtk_spin_button_new_with_range(1, 10, 1);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(ws_spin), 4);
+    group_add(g1, srow("Number of Workspaces",
+        "Requires re-running obwl-session to apply",
+        ws_spin, 16));
+
+    gtk_box_append(GTK_BOX(page), g1);
+
+    gtk_box_append(GTK_BOX(page), section_header("Window Behaviour"));
+    GtkWidget *g2 = make_group();
+
+    GtkWidget *focus_sw = gtk_switch_new();
+    gtk_switch_set_active(GTK_SWITCH(focus_sw), false);
+    group_add(g2, srow("Focus Follows Mouse",
+        "Focus windows by hovering without clicking",
+        focus_sw, 16));
+
+    GtkWidget *raise_sw = gtk_switch_new();
+    gtk_switch_set_active(GTK_SWITCH(raise_sw), true);
+    group_add(g2, srow("Raise on Focus",
+        "Bring window to front when focused",
+        raise_sw, 16));
+
+    gtk_box_append(GTK_BOX(page), g2);
+
+    return page;
+}
+
+// ── About page ─────────────────────────────────────────────────────
+
 static GtkWidget *build_about_page(void) {
-    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
+    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 20);
     gtk_widget_set_halign(page, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(page, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_start(page, 24);
+    gtk_widget_set_margin_end(page, 24);
 
     GtkWidget *icon = gtk_image_new_from_icon_name("view-app-grid-symbolic");
-    gtk_image_set_pixel_size(GTK_IMAGE(icon), 72);
-    gtk_widget_set_opacity(GTK_WIDGET(icon), 0.7);
+    gtk_image_set_pixel_size(GTK_IMAGE(icon), 80);
+    gtk_widget_set_opacity(GTK_WIDGET(icon), 0.6);
     gtk_box_append(GTK_BOX(page), icon);
 
     GtkWidget *name = gtk_label_new("obwl-de");
     gtk_widget_add_css_class(name, "title-1");
     gtk_box_append(GTK_BOX(page), name);
 
-    GtkWidget *ver = gtk_label_new("Version " OBWL_VERSION " · Built with GTK4 + labwc");
+    GtkWidget *ver = gtk_label_new("Version " OBWL_VERSION);
     gtk_widget_add_css_class(ver, "dim-label");
-    gtk_widget_add_css_class(ver, "caption");
     gtk_box_append(GTK_BOX(page), ver);
 
     GtkWidget *desc = gtk_label_new(
         "Minimal Wayland desktop environment\n"
-        "Openbox-style floating WM · GTK4 · GPU accelerated");
+        "Built on labwc · GTK4 · GPU-accelerated");
     gtk_label_set_justify(GTK_LABEL(desc), GTK_JUSTIFY_CENTER);
     gtk_widget_add_css_class(desc, "dim-label");
+    gtk_widget_set_margin_top(desc, 4);
     gtk_box_append(GTK_BOX(page), desc);
+
+    GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_widget_set_margin_top(sep, 8);
+    gtk_widget_set_margin_bottom(sep, 8);
+    gtk_box_append(GTK_BOX(page), sep);
+
+    // component versions
+    GtkWidget *vg = make_group();
+    gtk_widget_set_halign(vg, GTK_ALIGN_CENTER);
+    gtk_widget_set_size_request(vg, 340, -1);
+
+    char gtk_ver[32];
+    snprintf(gtk_ver, sizeof(gtk_ver), "%d.%d.%d",
+        gtk_get_major_version(), gtk_get_minor_version(), gtk_get_micro_version());
+
+    char labwc_ver[64] = "unknown";
+    char *labwc_out = NULL;
+    g_spawn_command_line_sync("labwc --version", &labwc_out, NULL, NULL, NULL);
+    if (labwc_out) {
+        snprintf(labwc_ver, sizeof(labwc_ver), "%s", g_strstrip(labwc_out));
+        g_free(labwc_out);
+    }
+
+    group_add(vg, srow("GTK4 version", NULL,
+        gtk_label_new(gtk_ver), 16));
+    group_add(vg, srow("labwc version", NULL,
+        gtk_label_new(labwc_ver), 16));
+    gtk_box_append(GTK_BOX(page), vg);
 
     return page;
 }
 
-static void on_row_selected(GtkListBox *lb, GtkListBoxRow *row, gpointer stack) {
+// ── sidebar + navigation ───────────────────────────────────────────
+
+typedef struct {
+    const char *label;
+    const char *icon;
+    const char *stack_name;
+} NavItem;
+
+static const NavItem NAV[] = {
+    {"Appearance", "applications-graphics-symbolic",   "appearance"},
+    {"Fonts",      "font-x-generic-symbolic",           "fonts"},
+    {"Panel",      "view-columns-symbolic",             "panel"},
+    {"Desktop",    "user-desktop-symbolic",             "desktop"},
+    {"Power",      "battery-symbolic",                  "power"},
+    {"About",      "help-about-symbolic",               "about"},
+};
+
+static void on_nav_selected(GtkListBox *lb, GtkListBoxRow *row, gpointer stack) {
     (void)lb;
     if (!row) return;
     int idx = gtk_list_box_row_get_index(row);
-    const char *names[] = {"appearance", "panel", "about"};
-    if (idx >= 0 && idx < 3)
-        gtk_stack_set_visible_child_name(GTK_STACK(stack), names[idx]);
+    if (idx >= 0 && idx < 6)
+        gtk_stack_set_visible_child_name(GTK_STACK(stack), NAV[idx].stack_name);
 }
 
 static void app_activate(GtkApplication *app, gpointer data) {
     (void)data;
 
     GtkWindow *win = GTK_WINDOW(gtk_application_window_new(app));
-    gtk_window_set_title(win, "obwl Settings");
-    gtk_window_set_default_size(win, 760, 540);
-    gtk_window_set_resizable(win, true);
-    gtk_application_window_set_show_menubar(GTK_APPLICATION_WINDOW(win), false);
-
-    // use boxed-list / title-2 styling from Adwaita - no custom CSS needed
+    gtk_window_set_title(win, "Settings");
+    gtk_window_set_default_size(win, 820, 580);
 
     GtkWidget *paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
-    gtk_paned_set_position(GTK_PANED(paned), 200);
+    gtk_paned_set_position(GTK_PANED(paned), 210);
     gtk_paned_set_resize_start_child(GTK_PANED(paned), false);
+    gtk_paned_set_shrink_start_child(GTK_PANED(paned), false);
 
     // sidebar
     GtkWidget *sidebar = gtk_list_box_new();
     gtk_widget_add_css_class(sidebar, "navigation-sidebar");
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(sidebar), GTK_SELECTION_BROWSE);
 
-    const char *page_names[] = {"Appearance", "Panel", "About"};
-    const char *page_icons[] = {
-        "applications-graphics-symbolic",
-        "view-columns-symbolic",
-        "help-about-symbolic"
-    };
-    for (int i = 0; i < 3; i++) {
-        GtkWidget *row_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        gtk_widget_set_margin_start(row_box, 4);
-        gtk_widget_set_margin_end(row_box, 4);
-        gtk_widget_set_margin_top(row_box, 4);
-        gtk_widget_set_margin_bottom(row_box, 4);
-        GtkWidget *ic = gtk_image_new_from_icon_name(page_icons[i]);
-        gtk_widget_add_css_class(ic, "dim-label");
-        gtk_box_append(GTK_BOX(row_box), ic);
-        GtkWidget *lbl = gtk_label_new(page_names[i]);
+    for (int i = 0; i < 6; i++) {
+        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        gtk_widget_set_margin_start(row, 8);
+        gtk_widget_set_margin_end(row, 8);
+        gtk_widget_set_margin_top(row, 7);
+        gtk_widget_set_margin_bottom(row, 7);
+
+        GtkWidget *ic = gtk_image_new_from_icon_name(NAV[i].icon);
+        gtk_image_set_pixel_size(GTK_IMAGE(ic), 18);
+        gtk_box_append(GTK_BOX(row), ic);
+
+        GtkWidget *lbl = gtk_label_new(NAV[i].label);
         gtk_widget_set_halign(lbl, GTK_ALIGN_START);
-        gtk_box_append(GTK_BOX(row_box), lbl);
-        gtk_list_box_append(GTK_LIST_BOX(sidebar), row_box);
+        gtk_box_append(GTK_BOX(row), lbl);
+
+        gtk_list_box_append(GTK_LIST_BOX(sidebar), row);
     }
 
-    // content stack
+    // content
     GtkWidget *stack = gtk_stack_new();
     gtk_stack_set_transition_type(GTK_STACK(stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
     gtk_stack_set_transition_duration(GTK_STACK(stack), 150);
+
     gtk_stack_add_named(GTK_STACK(stack), build_appearance_page(), "appearance");
+    gtk_stack_add_named(GTK_STACK(stack), build_fonts_page(),      "fonts");
     gtk_stack_add_named(GTK_STACK(stack), build_panel_page(),      "panel");
+    gtk_stack_add_named(GTK_STACK(stack), build_desktop_page(),    "desktop");
+    gtk_stack_add_named(GTK_STACK(stack), build_power_page(),      "power");
     gtk_stack_add_named(GTK_STACK(stack), build_about_page(),      "about");
 
-    g_signal_connect(sidebar, "row-selected", G_CALLBACK(on_row_selected), stack);
+    g_signal_connect(sidebar, "row-selected", G_CALLBACK(on_nav_selected), stack);
     gtk_list_box_select_row(GTK_LIST_BOX(sidebar),
         gtk_list_box_get_row_at_index(GTK_LIST_BOX(sidebar), 0));
 
-    GtkWidget *sidebar_scroll = gtk_scrolled_window_new();
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sidebar_scroll),
+    GtkWidget *side_scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(side_scroll),
         GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sidebar_scroll), sidebar);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(side_scroll), sidebar);
 
     GtkWidget *content_scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(content_scroll),
         GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(content_scroll), stack);
 
-    gtk_paned_set_start_child(GTK_PANED(paned), sidebar_scroll);
+    gtk_paned_set_start_child(GTK_PANED(paned), side_scroll);
     gtk_paned_set_end_child(GTK_PANED(paned), content_scroll);
 
     gtk_window_set_child(win, paned);
