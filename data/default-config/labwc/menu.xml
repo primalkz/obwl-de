@@ -2,73 +2,83 @@
 <openbox_menu>
 
   <menu id="root-menu" label="obwl">
-    <item label="Terminal">
-      <action name="Execute">
-        <command>foot</command>
-      </action>
+
+    <!-- quick app launchers -->
+    <item label="App Launcher">
+      <action name="Execute"><command>obwl-launchctl show</command></action>
     </item>
-    <item label="File Manager">
-      <action name="Execute">
-        <command>thunar</command>
-      </action>
+
+    <separator label="Applications" />
+
+    <item label="Terminal">
+      <action name="Execute"><command>sh -c "foot || xterm"</command></action>
+    </item>
+    <item label="Files">
+      <action name="Execute"><command>sh -c "thunar || nautilus || pcmanfm"</command></action>
     </item>
     <item label="Web Browser">
-      <action name="Execute">
-        <command>xdg-open https://</command>
-      </action>
+      <action name="Execute"><command>xdg-open https://</command></action>
     </item>
-    <separator />
-    <item label="App Launcher">
-      <action name="Execute">
-        <command>obwl-launchctl show</command>
-      </action>
+    <item label="Text Editor">
+      <action name="Execute"><command>sh -c "gedit || mousepad || kate || xed"</command></action>
     </item>
+
+    <separator label="Desktop" />
+
     <item label="Settings">
+      <action name="Execute"><command>obwl-settings</command></action>
+    </item>
+    <item label="Change Wallpaper…">
       <action name="Execute">
-        <command>obwl-settings</command>
+        <command>sh -c "zenity --file-selection --file-filter='Images|*.png *.jpg *.jpeg *.webp *.bmp' 2>/dev/null | xargs -I{} obwl-wallpaper --set '{}' fill"</command>
       </action>
     </item>
-    <separator />
-    <item label="Reload Config">
+
+    <separator label="Session" />
+
+    <item label="Reload Desktop">
       <action name="Reconfigure" />
     </item>
+    <item label="Lock Screen">
+      <action name="Execute"><command>loginctl lock-session</command></action>
+    </item>
+
     <separator />
+
     <item label="Log Out">
       <action name="Exit" />
     </item>
     <item label="Reboot">
-      <action name="Execute">
-        <command>systemctl reboot</command>
-      </action>
+      <action name="Execute"><command>systemctl reboot</command></action>
     </item>
     <item label="Shut Down">
-      <action name="Execute">
-        <command>systemctl poweroff</command>
-      </action>
+      <action name="Execute"><command>systemctl poweroff</command></action>
     </item>
   </menu>
 
-  <!-- window context menu (right-click on titlebar) -->
+  <!-- right-click on a window titlebar -->
   <menu id="client-menu">
     <item label="Minimize">
       <action name="Iconify"/>
     </item>
     <item label="Maximize">
-      <action name="ToggleMaximize" />
+      <action name="ToggleMaximize"/>
     </item>
     <item label="Fullscreen">
-      <action name="ToggleFullscreen" />
+      <action name="ToggleFullscreen"/>
+    </item>
+    <item label="Always on Top">
+      <action name="ToggleAlwaysOnTop"/>
     </item>
     <separator />
-    <item label="Always on Top">
-      <action name="ToggleAlwaysOnTop" />
-    </item>
+    <item label="Move to Workspace 1"><action name="SendToDesktop" to="1"/></item>
+    <item label="Move to Workspace 2"><action name="SendToDesktop" to="2"/></item>
+    <item label="Move to Workspace 3"><action name="SendToDesktop" to="3"/></item>
+    <item label="Move to Workspace 4"><action name="SendToDesktop" to="4"/></item>
     <separator />
     <item label="Close">
-      <action name="Close" />
+      <action name="Close"/>
     </item>
   </menu>
-
-  <!-- client-list-combined-menu is generated automatically by labwc -->
 
 </openbox_menu>

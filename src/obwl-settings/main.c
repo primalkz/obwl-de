@@ -10,6 +10,7 @@
 #include "../common/log.h"
 #include "../common/config.h"
 #include "../common/ipc.h"
+#include "theme-gen.h"
 
 /*
  * obwl settings — 2026-style preferences app.
@@ -251,12 +252,19 @@ static void on_gtk_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) 
     GtkStringObject *obj = GTK_STRING_OBJECT(g_list_model_get_item(model, sel));
     const char *name = gtk_string_object_get_string(obj);
 
+    // "Default (Adwaita)" means clear the setting
+    const char *actual = strcmp(name, "Default (Adwaita)") == 0 ? "" : name;
+
     // apply to the running GTK session immediately
     GtkSettings *s = gtk_settings_get_default();
-    g_object_set(s, "gtk-theme-name", name, NULL);
+    g_object_set(s, "gtk-theme-name", actual, NULL);
 
-    // persist to settings.ini
-    write_gtk_setting("gtk-theme-name", name);
+    // persist
+    write_gtk_setting("gtk-theme-name", actual);
+
+    /* regenerate the labwc window decoration theme from the new GTK colors
+     * and run labwc -r so titlebars match the app theme immediately */
+    generate_labwc_theme();
 }
 
 static void on_cursor_size_changed(GtkSpinButton *s, gpointer d) {

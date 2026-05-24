@@ -258,18 +258,26 @@ PanelWindow *panel_window_new(GtkApplication *app) {
 
     load_css(p->win);
 
+    // force a CSS re-evaluate whenever the GTK theme changes so @theme_bg_color etc
+    // update in real-time (GTK4 marks providers dirty but doesn't always redraw shells)
+    GtkSettings *gsettings = gtk_settings_get_default();
+    g_signal_connect_swapped(gsettings, "notify::gtk-theme-name",
+        G_CALLBACK(gtk_widget_queue_draw), p->win);
+
     // set up layer shell
     // -1 = auto exclusive zone: uses the actual rendered height, same approach as Waybar
     layer_window_init(p->win, GTK_LAYER_SHELL_LAYER_TOP,
         p->edge, p->size, -1, "obwl-panel");
     gtk_layer_set_keyboard_mode(p->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
 
-    // layout structure - three boxes inside an overlay for centering
+    // layout structure - three boxes inside a center box
+    // gtkCenterBox must also be told its orientation for left/right panels
     GtkOrientation orient = (p->edge == OBWL_EDGE_LEFT || p->edge == OBWL_EDGE_RIGHT)
         ? GTK_ORIENTATION_VERTICAL
         : GTK_ORIENTATION_HORIZONTAL;
 
-    p->box_main   = gtk_center_box_new();
+    p->box_main = gtk_center_box_new();
+    gtk_orientable_set_orientation(GTK_ORIENTABLE(p->box_main), orient);
     p->box_start  = gtk_box_new(orient, 4);
     p->box_center = gtk_box_new(orient, 4);
     p->box_end    = gtk_box_new(orient, 4);
