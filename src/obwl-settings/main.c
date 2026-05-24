@@ -439,6 +439,19 @@ static void on_font_changed(GtkFontDialogButton *btn, GParamSpec *p, gpointer da
     g_free(font_str);
 }
 
+typedef struct { GtkWidget *btn; char *font_str; } FontBtnInitData;
+
+static void font_btn_realize(GtkWidget *widget, gpointer data) {
+    FontBtnInitData *d = data;
+    if (d->font_str && *d->font_str) {
+        PangoFontDescription *desc = pango_font_description_from_string(d->font_str);
+        gtk_font_dialog_button_set_font_desc(GTK_FONT_DIALOG_BUTTON(widget), desc);
+        pango_font_description_free(desc);
+    }
+    g_free(d->font_str);
+    g_free(d);
+}
+
 static GtkWidget *make_font_btn(const char *gtk_key) {
     GtkSettings *s = gtk_settings_get_default();
     char *font_str = NULL;
@@ -448,12 +461,12 @@ static GtkWidget *make_font_btn(const char *gtk_key) {
     GtkWidget *btn = gtk_font_dialog_button_new(dlg);
     g_object_unref(dlg);
 
-    if (font_str && *font_str) {
-        PangoFontDescription *desc = pango_font_description_from_string(font_str);
-        gtk_font_dialog_button_set_font_desc(GTK_FONT_DIALOG_BUTTON(btn), desc);
-        pango_font_description_free(desc);
-    }
-    g_free(font_str);
+    /* defer set_font_desc until after the button has a display context —
+     * calling it before realize segfaults inside gtk_font_dialog_get_font_map */
+    FontBtnInitData *d = g_new0(FontBtnInitData, 1);
+    d->btn      = btn;
+    d->font_str = font_str;  // takes ownership
+    g_signal_connect(btn, "realize", G_CALLBACK(font_btn_realize), d);
 
     g_signal_connect(btn, "notify::font-desc",
         G_CALLBACK(on_font_changed), (gpointer)gtk_key);
@@ -504,12 +517,21 @@ static GtkWidget *build_fonts_page(void) {
     GtkWidget *fam_group = make_group();
 
     group_add(fam_group, srow("Interface Font",
-        "Used in menus, labels, and UI text",
+        "Used in menus, labels, and all UI text",
         make_font_btn("gtk-font-name"), 16));
 
-    group_add(fam_group, srow("Monospace Font",
-        "Used in terminals and code editors",
-        make_font_btn("gtk-monospace-font-name"), 16));
+    /* gtk-monospace-font-name was removed in GTK4 — monospace is configured
+     * via fontconfig's 'monospace' alias (see 99-obwl-rendering.conf) */
+    GtkWidget *mono_info = gtk_label_new(
+        "Monospace font is set via fontconfig.\n"
+        "Edit ~/.config/fontconfig/conf.d/99-obwl-rendering.conf");
+    gtk_label_set_justify(GTK_LABEL(mono_info), GTK_JUSTIFY_LEFT);
+    gtk_widget_add_css_class(mono_info, "caption");
+    gtk_widget_add_css_class(mono_info, "dim-label");
+    gtk_widget_set_halign(mono_info, GTK_ALIGN_START);
+    gtk_widget_set_margin_start(mono_info, 16);
+    gtk_widget_set_margin_top(mono_info, 6);
+    group_add(fam_group, srow("Monospace Font", NULL, mono_info, 0));
 
     gtk_box_append(GTK_BOX(page), fam_group);
 

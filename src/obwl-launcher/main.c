@@ -131,45 +131,77 @@ static gboolean on_key_press(GtkEventControllerKey *ctrl,
 
 // --- window setup ---
 
+static void on_launcher_focus_change(GtkWindow *win, GParamSpec *p, gpointer data) {
+    (void)p; (void)data;
+    // if the window is no longer active (focus moved elsewhere), hide it
+    if (!gtk_window_is_active(win) && g_state && g_state->visible) {
+        g_state->visible = false;
+        gtk_widget_set_visible(GTK_WIDGET(win), false);
+        if (g_state->search_entry)
+            gtk_editable_set_text(GTK_EDITABLE(g_state->search_entry), "");
+    }
+}
+
 static void build_launcher_window(GtkApplication *app) {
     static const char LAUNCHER_CSS[] =
-        // main window - dark frosted glass look
+        // window background - must beat the GTK theme with USER priority below
         "window.launcher {"
-        "  background-color: alpha(#1a1a1a, 0.97);"
+        "  background-color: rgba(20, 20, 22, 0.97);"
         "  border-radius: 14px;"
-        "  border: 1px solid alpha(#ffffff, 0.12);"
-        "  box-shadow: 0 20px 60px alpha(#000000, 0.6);"
+        "  border: 1px solid rgba(255,255,255,0.10);"
         "}"
-        // search box
-        ".launcher-search {"
+
+        // search entry - reset Adwaita, use our style
+        "window.launcher .launcher-search {"
+        "  all: unset;"
         "  font-size: 20px;"
-        "  font-weight: 400;"
         "  padding: 14px 18px;"
-        "  background: none;"
-        "  border: none;"
-        "  border-bottom: 1px solid alpha(#ffffff, 0.08);"
         "  color: #ffffff;"
-        "  caret-color: #3a7bd5;"
+        "  caret-color: #0a84ff;"
+        "  border-bottom: 1px solid rgba(255,255,255,0.07);"
+        "  display: block;"
         "}"
-        ".launcher-search placeholder { color: alpha(#ffffff, 0.35); }"
-        // result rows
-        "row { border-radius: 8px; margin: 2px 6px; }"
-        "row:hover { background-color: alpha(#ffffff, 0.08); }"
-        "row:selected { background-color: #3a7bd5; }"
-        // app name
-        ".launcher-app-name {"
+        "window.launcher .launcher-search placeholder {"
+        "  color: rgba(255,255,255,0.30);"
+        "}"
+
+        // THE KEY FIX: listbox has a white background from Adwaita by default
+        "window.launcher listbox {"
+        "  background: transparent;"
+        "  border: none;"
+        "  padding: 6px;"
+        "}"
+
+        // reset every row completely, then restyle
+        "window.launcher listbox > row {"
+        "  all: unset;"
+        "  display: block;"
+        "  border-radius: 10px;"
+        "  padding: 8px 12px;"
+        "  margin: 2px 0;"
+        "  transition: background-color 80ms ease;"
+        "}"
+        "window.launcher listbox > row:hover {"
+        "  background-color: rgba(255,255,255,0.08);"
+        "}"
+        "window.launcher listbox > row:selected {"
+        "  background-color: #0a84ff;"
+        "}"
+
+        // text colors
+        "window.launcher .launcher-app-name {"
         "  font-size: 14px;"
         "  font-weight: 500;"
+        "  color: #f2f2f7;"
+        "}"
+        "window.launcher .launcher-app-sub {"
+        "  font-size: 11px;"
+        "  color: rgba(242,242,247,0.48);"
+        "}"
+        "window.launcher listbox > row:selected .launcher-app-name,"
+        "window.launcher listbox > row:selected .launcher-app-sub {"
         "  color: #ffffff;"
         "}"
-        // generic name / subtitle
-        ".launcher-app-sub {"
-        "  font-size: 11px;"
-        "  color: alpha(#ffffff, 0.50);"
-        "}"
-        // keep text white when selected
-        "row:selected .launcher-app-name,"
-        "row:selected .launcher-app-sub { color: #ffffff; }"
         ;
 
     GtkCssProvider *css = gtk_css_provider_new();
@@ -181,10 +213,13 @@ static void build_launcher_window(GtkApplication *app) {
     gtk_window_set_default_size(g_state->win, 560, -1);
     gtk_widget_add_css_class(GTK_WIDGET(g_state->win), "launcher");
 
+    /* USER priority (800) beats any GTK theme (200) and our panel CSS (800 too,
+     * but per-display providers at same priority use insertion order, so this
+     * display-specific one applies after the global ones) */
     gtk_style_context_add_provider_for_display(
         gtk_widget_get_display(GTK_WIDGET(g_state->win)),
         GTK_STYLE_PROVIDER(css),
-        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION
+        GTK_STYLE_PROVIDER_PRIORITY_USER
     );
     g_object_unref(css);
 
@@ -193,8 +228,8 @@ static void build_launcher_window(GtkApplication *app) {
     gtk_layer_set_layer(g_state->win, GTK_LAYER_SHELL_LAYER_OVERLAY);
     gtk_layer_set_namespace(g_state->win, "obwl-launcher");
     gtk_layer_set_exclusive_zone(g_state->win, -1);
-    gtk_layer_set_keyboard_mode(g_state->win, GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE);
-    // anchor to top-center so it sits in the upper third like Spotlight/Alfred
+    // ON_DEMAND lets clicks outside reach the compositor — we close on focus-out
+    gtk_layer_set_keyboard_mode(g_state->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
     gtk_layer_set_anchor(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, true);
     gtk_layer_set_margin(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, 120);
 
@@ -230,6 +265,10 @@ static void build_launcher_window(GtkApplication *app) {
     GtkEventController *key = gtk_event_controller_key_new();
     g_signal_connect(key, "key-pressed", G_CALLBACK(on_key_press), NULL);
     gtk_widget_add_controller(GTK_WIDGET(g_state->win), key);
+
+    // close when the window loses focus (user clicked outside)
+    g_signal_connect(g_state->win, "notify::is-active",
+        G_CALLBACK(on_launcher_focus_change), NULL);
 
     // don't show yet - wait for Toggle/Show
 }

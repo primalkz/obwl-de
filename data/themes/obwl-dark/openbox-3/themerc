@@ -20,24 +20,24 @@ window.active.label.text.color:   #e5e5e7
 window.inactive.label.text.color: #48484a
 window.label.text.justify: center
 
-# buttons - using SVG traffic lights, sized to look natural
-window.button.width:  14
-window.button.height: 14
-window.button.spacing: 8
+# buttons - macOS traffic light circles, big enough to hit comfortably
+window.button.width:  18
+window.button.height: 18
+window.button.spacing: 6
 
-# circular hover overlay (same radius as the button circles in SVG)
+# circular hover overlay
 window.button.hover.bg.color: transparent
-window.button.hover.bg.corner-radius: 7
+window.button.hover.bg.corner-radius: 9
 
 # button icon colors are ignored when SVG files are present
 window.active.button.unpressed.image.color:   #ffffff
 window.inactive.button.unpressed.image.color: #48484a
 
-# drop shadows - subtle, realistic
-window.active.shadow.size:   30
-window.inactive.shadow.size: 12
-window.active.shadow.color:   #00000055
-window.inactive.shadow.color: #00000025
+# drop shadows - visible depth, not too heavy
+window.active.shadow.size:   40
+window.inactive.shadow.size: 20
+window.active.shadow.color:   #00000070
+window.inactive.shadow.color: #00000035
 
 # right-click menu
 menu.border.width:  1
