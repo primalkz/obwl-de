@@ -155,9 +155,10 @@ static void load_css(GtkWindow *win) {
         gtk_css_provider_load_from_string(css, PANEL_CSS_FALLBACK);
     }
 
-    // use USER priority so we beat the GTK theme (APPLICATION = 600, USER = 800)
+    // APPLICATION priority (600) - theme variables like @theme_bg_color come from
+    // the GTK theme at THEME priority (200), so they resolve correctly here
     gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(css),
-        GTK_STYLE_PROVIDER_PRIORITY_USER);
+        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
 }
 

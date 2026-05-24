@@ -234,6 +234,7 @@ static GtkWidget *quick_settings_build(GtkOrientation orient, toml_table_t *opts
     GtkWidget *btn = gtk_menu_button_new();
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(btn), "emblem-system-symbolic");
     gtk_widget_add_css_class(btn, "panel-qs-btn");
+    gtk_widget_add_css_class(btn, "flat");
     gtk_widget_set_tooltip_text(btn, "Quick Settings");
 
     GtkPopover *popover = GTK_POPOVER(gtk_popover_new());

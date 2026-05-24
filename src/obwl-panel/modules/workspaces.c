@@ -70,6 +70,7 @@ static GtkWidget *workspaces_build(GtkOrientation orient, toml_table_t *opts) {
         snprintf(label, sizeof(label), "%d", i + 1);
         GtkWidget *btn = gtk_button_new_with_label(label);
         gtk_widget_add_css_class(btn, "panel-workspace-button");
+        gtk_widget_add_css_class(btn, "flat");
         g_object_set_data(G_OBJECT(btn), "ws-index", GINT_TO_POINTER(i));
         g_signal_connect(btn, "clicked", G_CALLBACK(on_ws_clicked), d);
         gtk_box_append(GTK_BOX(d->box), btn);

@@ -200,6 +200,24 @@ static void group_add(GtkWidget *group, GtkWidget *row) {
     gtk_list_box_append(GTK_LIST_BOX(group), row);
 }
 
+// scan a dir for GTK4-compatible themes (must have gtk-4.0/ subdir)
+static GList *scan_gtk4_themes(const char *base) {
+    GList *result = NULL;
+    DIR *dp = opendir(base);
+    if (!dp) return NULL;
+    struct dirent *ent;
+    while ((ent = readdir(dp)) != NULL) {
+        if (ent->d_name[0] == '.') continue;
+        char path[512];
+        snprintf(path, sizeof(path), "%s/%s/gtk-4.0", base, ent->d_name);
+        struct stat st;
+        if (stat(path, &st) == 0 && S_ISDIR(st.st_mode))
+            result = g_list_append(result, g_strdup(ent->d_name));
+    }
+    closedir(dp);
+    return result;
+}
+
 // scan a dir for icon/cursor theme dirs (must have index.theme)
 static GList *scan_theme_dirs(const char *base, bool cursor_only) {
     GList *result = NULL;
@@ -224,6 +242,22 @@ static GList *scan_theme_dirs(const char *base, bool cursor_only) {
 }
 
 // ── standalone callbacks (no lambdas in C) ────────────────────────
+
+static void on_gtk_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
+    (void)p; (void)data;
+    GListModel *model = gtk_drop_down_get_model(dd);
+    guint sel = gtk_drop_down_get_selected(dd);
+    if (sel == GTK_INVALID_LIST_POSITION) return;
+    GtkStringObject *obj = GTK_STRING_OBJECT(g_list_model_get_item(model, sel));
+    const char *name = gtk_string_object_get_string(obj);
+
+    // apply to the running GTK session immediately
+    GtkSettings *s = gtk_settings_get_default();
+    g_object_set(s, "gtk-theme-name", name, NULL);
+
+    // persist to settings.ini
+    write_gtk_setting("gtk-theme-name", name);
+}
 
 static void on_cursor_size_changed(GtkSpinButton *s, gpointer d) {
     (void)d;
@@ -320,6 +354,50 @@ static GtkWidget *build_appearance_page(void) {
     gtk_widget_set_halign(title, GTK_ALIGN_START);
     gtk_widget_set_margin_bottom(title, 16);
     gtk_box_append(GTK_BOX(page), title);
+
+    // ── GTK theme ──
+    gtk_box_append(GTK_BOX(page), section_header("GTK Theme"));
+    GtkWidget *theme_group = make_group();
+
+    // scan installed GTK4-compatible themes
+    GList *gtk_themes = NULL;
+    const char *theme_dirs[] = {
+        "/usr/share/themes",
+        g_strdup_printf("%s/.local/share/themes", getenv("HOME") ?: "/tmp"),
+        NULL
+    };
+    for (int i = 0; theme_dirs[i]; i++) {
+        GList *t = scan_gtk4_themes(theme_dirs[i]);
+        gtk_themes = g_list_concat(gtk_themes, t);
+    }
+    gtk_themes = g_list_sort(gtk_themes, (GCompareFunc)strcmp);
+
+    // add an empty entry for "system default (Adwaita)"
+    gtk_themes = g_list_prepend(gtk_themes, g_strdup("Default (Adwaita)"));
+
+    GtkStringList *theme_list = gtk_string_list_new(NULL);
+    guint theme_sel = 0;
+    GtkSettings *gset_main = gtk_settings_get_default();
+    char *cur_gtk_theme = NULL;
+    g_object_get(gset_main, "gtk-theme-name", &cur_gtk_theme, NULL);
+    guint th_idx = 0;
+    for (GList *l = gtk_themes; l; l = l->next, th_idx++) {
+        gtk_string_list_append(theme_list, l->data);
+        if (cur_gtk_theme && strcmp(l->data, cur_gtk_theme) == 0)
+            theme_sel = th_idx;
+    }
+    g_free(cur_gtk_theme);
+    g_list_free_full(gtk_themes, g_free);
+
+    GtkWidget *theme_dd = gtk_drop_down_new(G_LIST_MODEL(theme_list), NULL);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(theme_dd), theme_sel);
+    g_signal_connect(theme_dd, "notify::selected",
+        G_CALLBACK(on_gtk_theme_changed), NULL);
+    group_add(theme_group,
+        srow("GTK Theme",
+             "Controls colors and style of all apps and the panel",
+             theme_dd, 16));
+    gtk_box_append(GTK_BOX(page), theme_group);
 
     // ── wallpaper ──
     gtk_box_append(GTK_BOX(page), section_header("Wallpaper"));

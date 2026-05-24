@@ -144,35 +144,32 @@ static void on_launcher_focus_change(GtkWindow *win, GParamSpec *p, gpointer dat
 
 static void build_launcher_window(GtkApplication *app) {
     static const char LAUNCHER_CSS[] =
-        // window background - must beat the GTK theme with USER priority below
+        /* window - uses theme base color so dark themes = dark launcher,
+         * light themes = light launcher automatically */
         "window.launcher {"
-        "  background-color: rgba(20, 20, 22, 0.97);"
+        "  background-color: @theme_base_color;"
         "  border-radius: 14px;"
-        "  border: 1px solid rgba(255,255,255,0.10);"
+        "  border: 1px solid @borders;"
         "}"
 
-        // search entry - reset Adwaita, use our style
+        // search entry - structural only, theme handles colors
         "window.launcher .launcher-search {"
-        "  all: unset;"
         "  font-size: 20px;"
         "  padding: 14px 18px;"
-        "  color: #ffffff;"
-        "  caret-color: #0a84ff;"
-        "  border-bottom: 1px solid rgba(255,255,255,0.07);"
-        "  display: block;"
-        "}"
-        "window.launcher .launcher-search placeholder {"
-        "  color: rgba(255,255,255,0.30);"
+        "  background: transparent;"
+        "  border: none;"
+        "  border-bottom: 1px solid @borders;"
         "}"
 
-        // THE KEY FIX: listbox has a white background from Adwaita by default
+        /* THE KEY FIX: listbox has a white/theme background by default -
+         * make it transparent so the window.launcher background shows */
         "window.launcher listbox {"
         "  background: transparent;"
         "  border: none;"
         "  padding: 6px;"
         "}"
 
-        // reset every row completely, then restyle
+        // rows: structural only, theme handles text color
         "window.launcher listbox > row {"
         "  all: unset;"
         "  display: block;"
@@ -188,19 +185,24 @@ static void build_launcher_window(GtkApplication *app) {
         "  background-color: #0a84ff;"
         "}"
 
-        // text colors
+        // text colors - use theme fg color, not hardcoded
         "window.launcher .launcher-app-name {"
         "  font-size: 14px;"
         "  font-weight: 500;"
-        "  color: #f2f2f7;"
+        "  color: @theme_fg_color;"
         "}"
         "window.launcher .launcher-app-sub {"
         "  font-size: 11px;"
-        "  color: rgba(242,242,247,0.48);"
+        "  color: @theme_fg_color;"
+        "  opacity: 0.55;"
+        "}"
+        "window.launcher listbox > row:selected {"
+        "  background-color: @theme_selected_bg_color;"
         "}"
         "window.launcher listbox > row:selected .launcher-app-name,"
         "window.launcher listbox > row:selected .launcher-app-sub {"
-        "  color: #ffffff;"
+        "  color: @theme_selected_fg_color;"
+        "  opacity: 1;"
         "}"
         ;
 
@@ -213,13 +215,12 @@ static void build_launcher_window(GtkApplication *app) {
     gtk_window_set_default_size(g_state->win, 560, -1);
     gtk_widget_add_css_class(GTK_WIDGET(g_state->win), "launcher");
 
-    /* USER priority (800) beats any GTK theme (200) and our panel CSS (800 too,
-     * but per-display providers at same priority use insertion order, so this
-     * display-specific one applies after the global ones) */
+    /* APPLICATION priority - theme variables (@theme_base_color etc.) resolve
+     * from the GTK theme at THEME priority (200), so we can reference them here */
     gtk_style_context_add_provider_for_display(
         gtk_widget_get_display(GTK_WIDGET(g_state->win)),
         GTK_STYLE_PROVIDER(css),
-        GTK_STYLE_PROVIDER_PRIORITY_USER
+        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION
     );
     g_object_unref(css);
 
