@@ -135,6 +135,13 @@ static const char PANEL_CSS_FALLBACK[] =
     ".panel-tray-item image { color: #f2f2f7; }"
     ;
 
+static void on_panel_rclick(GtkGestureClick *g, int n,
+    double x, double y, gpointer d)
+{
+    (void)g; (void)n; (void)x; (void)y; (void)d;
+    g_spawn_command_line_async("obwl-settings", NULL);
+}
+
 static void load_css(GtkWindow *win) {
     GdkDisplay *display = gtk_widget_get_display(GTK_WIDGET(win));
 
@@ -286,6 +293,12 @@ PanelWindow *panel_window_new(GtkApplication *app) {
 
     gtk_window_set_child(p->win, p->box_main);
 
+    // right-click on the panel → open settings app
+    GtkGesture *rclick = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rclick), GDK_BUTTON_SECONDARY);
+    g_signal_connect(rclick, "pressed", G_CALLBACK(on_panel_rclick), NULL);
+    gtk_widget_add_controller(GTK_WIDGET(p->win), GTK_EVENT_CONTROLLER(rclick));
+
     build_layout(p, cfg);
     config_free(cfg);
 
@@ -308,7 +321,24 @@ void panel_window_reload(PanelWindow *p) {
         p->edge = new_edge;
         p->size = new_size;
         layer_window_set_edge(p->win, p->edge, p->size);
-        // auto exclusive zone is already enabled from init, no need to reset
+
+        // update box orientations - when switching between top/bottom and
+        // left/right the inner boxes need to flip from horizontal to vertical
+        GtkOrientation new_orient =
+            (p->edge == OBWL_EDGE_LEFT || p->edge == OBWL_EDGE_RIGHT)
+                ? GTK_ORIENTATION_VERTICAL
+                : GTK_ORIENTATION_HORIZONTAL;
+
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(p->box_main),   new_orient);
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(p->box_start),  new_orient);
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(p->box_center), new_orient);
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(p->box_end),    new_orient);
+
+        // swap the edge CSS class too
+        const char *edge_classes[] = {"top", "bottom", "left", "right"};
+        for (int i = 0; i < 4; i++)
+            gtk_widget_remove_css_class(GTK_WIDGET(p->win), edge_classes[i]);
+        gtk_widget_add_css_class(GTK_WIDGET(p->win), edge_classes[p->edge]);
     }
 
     snprintf(p->preset, sizeof(p->preset), "%s", new_preset);

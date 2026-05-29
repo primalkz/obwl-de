@@ -290,6 +290,14 @@ static void on_gtk_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) 
     generate_labwc_theme();
 }
 
+static void on_corner_radius_changed(GtkSpinButton *s, gpointer d) {
+    (void)d;
+    int val = (int)gtk_spin_button_get_value(s);
+    write_toml_int(config_path("theme.toml"), "geometry", "radius", val);
+    // regenerate theme with new radius - theme-gen reads radius from theme.toml
+    generate_labwc_theme();
+}
+
 static void on_cursor_size_changed(GtkSpinButton *s, gpointer d) {
     (void)d;
     char buf[8];
@@ -529,6 +537,27 @@ static GtkWidget *build_appearance_page(void) {
     group_add(ic_group, srow("Cursor Size",   "Size in pixels",           cursor_sz,  16));
 
     gtk_box_append(GTK_BOX(page), ic_group);
+
+    // ── window decorations ──
+    gtk_box_append(GTK_BOX(page), section_header("Window Decorations"));
+    GtkWidget *wd_group = make_group();
+
+    // corner radius
+    toml_table_t *tcfg = config_load(config_path("theme.toml"));
+    toml_table_t *geom = config_table(tcfg, "geometry");
+    long cur_radius    = config_int(geom, "radius", 8);
+    config_free(tcfg);
+
+    GtkWidget *radius_spin = gtk_spin_button_new_with_range(0, 24, 1);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(radius_spin), (double)cur_radius);
+    g_signal_connect(radius_spin, "value-changed",
+        G_CALLBACK(on_corner_radius_changed), NULL);
+    group_add(wd_group,
+        srow("Corner Radius",
+             "Window corner rounding (0 = square, 8 = default, 16 = very round)",
+             radius_spin, 16));
+
+    gtk_box_append(GTK_BOX(page), wd_group);
 
     return page;
 }
@@ -895,7 +924,7 @@ static GtkWidget *build_about_page(void) {
     gtk_widget_set_margin_start(page, 24);
     gtk_widget_set_margin_end(page, 24);
 
-    GtkWidget *icon = gtk_image_new_from_icon_name("view-app-grid-symbolic");
+    GtkWidget *icon = gtk_image_new_from_icon_name("open-menu-symbolic");
     gtk_image_set_pixel_size(GTK_IMAGE(icon), 80);
     gtk_widget_set_opacity(GTK_WIDGET(icon), 0.6);
     gtk_box_append(GTK_BOX(page), icon);

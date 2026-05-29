@@ -17,7 +17,7 @@ static GtkWidget *launcher_button_build(GtkOrientation orient, toml_table_t *opt
     gtk_widget_add_css_class(btn, "flat");
 
     // windows-style start button
-    GtkWidget *icon = gtk_image_new_from_icon_name("view-app-grid-symbolic");
+    GtkWidget *icon = gtk_image_new_from_icon_name("open-menu-symbolic");
     gtk_image_set_pixel_size(GTK_IMAGE(icon), 18);
     gtk_button_set_child(GTK_BUTTON(btn), icon);
 

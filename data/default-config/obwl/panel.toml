@@ -39,7 +39,7 @@ icon_size     = 16
 [modules.menu-button]
 # icon for the mac-style menu/launcher button
 # view-app-grid-symbolic is in Adwaita and most modern themes
-icon = "view-app-grid-symbolic"
+icon = "open-menu-symbolic"
 
 [modules.battery]
 show_percentage = true
