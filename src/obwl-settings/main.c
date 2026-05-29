@@ -255,15 +255,38 @@ static void on_gtk_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) 
     // "Default (Adwaita)" means clear the setting
     const char *actual = strcmp(name, "Default (Adwaita)") == 0 ? "" : name;
 
-    // apply to the running GTK session immediately
+    // 1. apply to the settings app itself
     GtkSettings *s = gtk_settings_get_default();
     g_object_set(s, "gtk-theme-name", actual, NULL);
 
-    // persist
+    // 2. persist to settings.ini
     write_gtk_setting("gtk-theme-name", actual);
 
-    /* regenerate the labwc window decoration theme from the new GTK colors
-     * and run labwc -r so titlebars match the app theme immediately */
+    /* 3. tell every other obwl component to apply the theme in their process.
+     *    GtkSettings is per-process — each process must call g_object_set
+     *    itself; writing settings.ini is not enough for running processes. */
+    const char *components[] = {
+        "org.obwl.Panel",
+        "org.obwl.Launcher",
+        "org.obwl.Wallpaper",
+        "org.obwl.Notify",
+        "org.obwl.Osd",
+        NULL
+    };
+    const char *paths[] = {
+        "/org/obwl/Panel",
+        "/org/obwl/Launcher",
+        "/org/obwl/Wallpaper",
+        "/org/freedesktop/Notifications",
+        "/org/obwl/Osd",
+        NULL
+    };
+    for (int i = 0; components[i]; i++) {
+        ipc_call(components[i], paths[i], components[i],
+            "SetTheme", g_variant_new("(s)", actual));
+    }
+
+    // 4. regenerate labwc themerc so window decorations also match
     generate_labwc_theme();
 }
 

@@ -258,12 +258,6 @@ PanelWindow *panel_window_new(GtkApplication *app) {
 
     load_css(p->win);
 
-    // force a CSS re-evaluate whenever the GTK theme changes so @theme_bg_color etc
-    // update in real-time (GTK4 marks providers dirty but doesn't always redraw shells)
-    GtkSettings *gsettings = gtk_settings_get_default();
-    g_signal_connect_swapped(gsettings, "notify::gtk-theme-name",
-        G_CALLBACK(gtk_widget_queue_draw), p->win);
-
     // set up layer shell
     // -1 = auto exclusive zone: uses the actual rendered height, same approach as Waybar
     layer_window_init(p->win, GTK_LAYER_SHELL_LAYER_TOP,

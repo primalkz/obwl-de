@@ -8,20 +8,39 @@
 
 static PanelWindow *g_panel = NULL;
 
-// DBus interface: org.obwl.Panel
-// methods: Reload()
+/*
+ * org.obwl.Panel DBus interface
+ * methods:
+ *   Reload()            - re-read panel.toml and rebuild modules
+ *   SetTheme(name: s)   - apply a GTK theme name to this process
+ *                         (GtkSettings is per-process, settings app calls
+ *                          this so the panel picks up the new theme colors)
+ */
 static const char PANEL_PATH[] = "/org/obwl/Panel";
 
 static void handle_method(GDBusConnection *conn, const char *sender,
     const char *path, const char *iface, const char *method,
     GVariant *params, GDBusMethodInvocation *inv, gpointer data)
 {
-    (void)conn; (void)sender; (void)path; (void)iface; (void)params; (void)data;
+    (void)conn; (void)sender; (void)path; (void)iface; (void)data;
 
     if (strcmp(method, "Reload") == 0) {
         if (g_panel)
             panel_window_reload(g_panel);
         g_dbus_method_invocation_return_value(inv, NULL);
+
+    } else if (strcmp(method, "SetTheme") == 0) {
+        const char *name = NULL;
+        g_variant_get(params, "(&s)", &name);
+        if (name) {
+            /* applying via GtkSettings in THIS process is what actually
+             * re-evaluates @theme_bg_color etc. in the panel's widgets */
+            g_object_set(gtk_settings_get_default(),
+                "gtk-theme-name", name, NULL);
+            log_info("GTK theme applied: %s", *name ? name : "(default)");
+        }
+        g_dbus_method_invocation_return_value(inv, NULL);
+
     } else {
         g_dbus_method_invocation_return_error(inv,
             G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD,
@@ -35,6 +54,9 @@ static const char iface_xml[] =
     "<node>"
     "  <interface name='org.obwl.Panel'>"
     "    <method name='Reload'/>"
+    "    <method name='SetTheme'>"
+    "      <arg type='s' name='theme_name' direction='in'/>"
+    "    </method>"
     "  </interface>"
     "</node>";
 
@@ -50,10 +72,8 @@ static void app_activate(GtkApplication *app, gpointer data) {
         node->interfaces[0], &vtable, NULL, NULL, &err);
     g_dbus_node_info_unref(node);
     if (err) { log_error("register object: %s", err->message); g_error_free(err); }
-    log_info("DBus interface registered");
+    log_info("panel DBus interface registered");
 
-    // keep alive since GtkApplicationWindow is not the "main" window in the
-    // usual sense - we never show a normal window
     g_application_hold(G_APPLICATION(app));
 }
 
@@ -75,7 +95,6 @@ int main(int argc, char *argv[]) {
     int status = g_application_run(G_APPLICATION(app), argc, argv);
 
     if (g_panel) panel_window_free(g_panel);
-
     g_object_unref(app);
     return status;
 }

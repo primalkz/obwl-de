@@ -307,6 +307,12 @@ static void handle_method(GDBusConnection *conn, const char *sender,
     } else if (strcmp(method, "Toggle") == 0) {
         if (g_state->visible) hide_launcher(); else show_launcher();
         g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (strcmp(method, "SetTheme") == 0) {
+        const char *name = NULL;
+        g_variant_get(params, "(&s)", &name);
+        if (name)
+            g_object_set(gtk_settings_get_default(), "gtk-theme-name", name, NULL);
+        g_dbus_method_invocation_return_value(inv, NULL);
     } else {
         g_dbus_method_invocation_return_error(inv,
             G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD,
@@ -322,6 +328,9 @@ static const char iface_xml[] =
     "    <method name='Show'/>"
     "    <method name='Hide'/>"
     "    <method name='Toggle'/>"
+    "    <method name='SetTheme'>"
+    "      <arg type='s' name='theme_name' direction='in'/>"
+    "    </method>"
     "  </interface>"
     "</node>";
 

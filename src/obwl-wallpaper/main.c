@@ -176,7 +176,13 @@ static void handle_method(GDBusConnection *conn, const char *sender,
 {
     (void)conn; (void)sender; (void)path; (void)iface; (void)data;
 
-    if (strcmp(method, "Set") == 0) {
+    if (strcmp(method, "SetTheme") == 0) {
+        const char *name = NULL;
+        g_variant_get(params, "(&s)", &name);
+        if (name)
+            g_object_set(gtk_settings_get_default(), "gtk-theme-name", name, NULL);
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (strcmp(method, "Set") == 0) {
         const char *new_path, *new_mode;
         g_variant_get(params, "(&s&s)", &new_path, &new_mode);
         snprintf(g_image_path, sizeof(g_image_path), "%s", new_path);
@@ -209,6 +215,10 @@ static const char iface_xml[] =
     "    <method name='GetImage'>"
     "      <arg type='s' name='path' direction='out'/>"
     "      <arg type='s' name='mode' direction='out'/>"
+    "    </method>"
+    "    <method name='Reload'/>"
+    "    <method name='SetTheme'>"
+    "      <arg type='s' name='theme_name' direction='in'/>"
     "    </method>"
     "  </interface>"
     "</node>";
