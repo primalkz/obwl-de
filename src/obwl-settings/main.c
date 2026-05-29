@@ -290,6 +290,40 @@ static void on_gtk_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) 
     generate_labwc_theme();
 }
 
+static void on_csd_toggle(GtkSwitch *sw, GParamSpec *p, gpointer d) {
+    (void)p; (void)d;
+    bool csd = gtk_switch_get_active(sw);
+
+    const char *home_dir = getenv("HOME") ?: "/tmp";
+    char rc_path[512];
+    snprintf(rc_path, sizeof(rc_path), "%s/.config/labwc/rc.xml", home_dir);
+    char *rc = NULL;
+    g_file_get_contents(rc_path, &rc, NULL, NULL);
+    if (!rc) return;
+
+    // replace <decoration>...</decoration>
+    const char *new_val = csd ? "<decoration>client</decoration>"
+                               : "<decoration>server</decoration>";
+    GString *out = g_string_new(rc);
+    const char *dec = "<decoration>";
+    char *pos = strstr(out->str, dec);
+    if (pos) {
+        char *end = strstr(pos, "</decoration>");
+        if (end) {
+            gsize start = pos - out->str;
+            gsize len   = (end + strlen("</decoration>")) - pos;
+            g_string_erase(out, start, len);
+            g_string_insert(out, start, new_val);
+        }
+    }
+    g_file_set_contents(rc_path, out->str, -1, NULL);
+    g_string_free(out, true);
+    g_free(rc);
+
+    g_spawn_command_line_async("labwc -r", NULL);
+    log_info("decoration: %s", csd ? "client" : "server");
+}
+
 static void on_corner_radius_changed(GtkSpinButton *s, gpointer d) {
     (void)d;
     int val = (int)gtk_spin_button_get_value(s);
@@ -554,8 +588,28 @@ static GtkWidget *build_appearance_page(void) {
         G_CALLBACK(on_corner_radius_changed), NULL);
     group_add(wd_group,
         srow("Corner Radius",
-             "Window corner rounding (0 = square, 8 = default, 16 = very round)",
+             "Rounds the top titlebar corners (labwc SSD limitation: top only)",
              radius_spin, 16));
+
+    // CSD toggle — full corner rounding (all 4 corners) requires CSD
+    GtkWidget *csd_sw = gtk_switch_new();
+    // read current rc.xml decoration setting
+    {
+        const char *home_dir = getenv("HOME") ?: "/tmp";
+        char rc_path[512];
+        snprintf(rc_path, sizeof(rc_path), "%s/.config/labwc/rc.xml", home_dir);
+        char *rc = NULL;
+        g_file_get_contents(rc_path, &rc, NULL, NULL);
+        bool is_csd = rc && strstr(rc, "<decoration>client</decoration>");
+        gtk_switch_set_active(GTK_SWITCH(csd_sw), is_csd);
+        g_free(rc);
+    }
+    g_signal_connect(csd_sw, "notify::active",
+        G_CALLBACK(on_csd_toggle), NULL);
+    group_add(wd_group,
+        srow("Client-Side Decorations",
+             "Apps draw their own titlebars — gives full corner rounding on GTK4/Chrome/Electron",
+             csd_sw, 16));
 
     gtk_box_append(GTK_BOX(page), wd_group);
 

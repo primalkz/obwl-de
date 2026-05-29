@@ -121,38 +121,76 @@ window.panel button.flat {
 .panel-tray      { padding: 0 2px; }
 .panel-tray-item { border-radius: 6px; padding: 3px 5px; }
 
+/* force tray icons to use the theme fg color — without this, symbolic
+ * icons can be invisible on light themes if something else set them white */
+window.panel .panel-tray-item image {
+    color: @theme_fg_color;
+    -gtk-icon-style: symbolic;
+}
+window.panel .panel-tray-item button image {
+    color: @theme_fg_color;
+    -gtk-icon-style: symbolic;
+}
+
 /* ── quick-settings button ──────────────────────────────────────────── */
 .panel-qs-btn { padding: 3px 8px; border-radius: 7px; }
 
 /* ── quick-settings popover ─────────────────────────────────────────── *
- * Uses the theme's @theme_base_color so dark themes get a dark popover  *
- * and light themes get a light one automatically.                        */
+ * Single source of truth — QS_CSS was removed from quick-settings.c.   *
+ * @theme_* variables adapt to any GTK theme automatically.              */
 popover.background {
     background-color: @theme_base_color;
     border:           1px solid @borders;
     border-radius:    12px;
+    box-shadow:       0 6px 24px alpha(@theme_fg_color, 0.12);
 }
-popover.background > contents { padding: 8px; }
+popover.background > contents { padding: 10px; }
 
+/* tile buttons: reset to plain box, then style with theme colors.
+ * "all: unset" removes Adwaita's own button border/bg/shadow. */
 .qs-tile {
-    background-color: alpha(@theme_fg_color, 0.06);
+    all:              unset;
+    background-color: alpha(@theme_fg_color, 0.07);
     border-radius:    10px;
     padding:          10px 12px;
+    color:            @theme_fg_color;
+    cursor:           default;
+    display:          block;
     transition:       background-color 120ms ease;
 }
-.qs-tile:hover  { background-color: alpha(@theme_fg_color, 0.10); }
+.qs-tile:hover  { background-color: alpha(@theme_fg_color, 0.12); }
 .qs-tile.active {
     background-color: @theme_selected_bg_color;
     color:            @theme_selected_fg_color;
 }
 .qs-tile-label { font-size: 12px; font-weight: 600; color: inherit; }
-.qs-tile-sub   { font-size: 10px; opacity: 0.60; color: inherit; }
+.qs-tile-sub   { font-size: 11px; color: inherit; opacity: 0.60; }
 .qs-tile.active .qs-tile-sub { opacity: 0.85; }
+.qs-tile image { color: inherit; }
 
+/* sliders inside popover */
+.qs-slider-row { padding: 4px 0; }
 .qs-slider-label {
     font-size:      11px;
     font-weight:    600;
     text-transform: uppercase;
     letter-spacing: 0.5px;
     opacity:        0.55;
+}
+popover scale trough {
+    background-color: alpha(@theme_fg_color, 0.15);
+    min-height: 4px;
+    border-radius: 2px;
+}
+popover scale highlight {
+    background-color: @theme_selected_bg_color;
+    border-radius: 2px;
+}
+popover scale slider {
+    all: unset;
+    background-color: @theme_fg_color;
+    border-radius: 50%;
+    min-width:  14px;
+    min-height: 14px;
+    margin:     -5px 0;
 }

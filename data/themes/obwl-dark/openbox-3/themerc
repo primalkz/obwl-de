@@ -2,8 +2,8 @@
 # macOS-style traffic light buttons via SVG, clean dark titlebars
 
 border.width: 1
-window.titlebar.padding.width: 8
-window.titlebar.padding.height: 0
+window.titlebar.padding.width: 6
+window.titlebar.padding.height: 4
 
 # window borders - subtle, just a 1px line
 window.active.border.color:   #3a3a3c

@@ -192,8 +192,9 @@ void generate_labwc_theme(void) {
 
     fprintf(f,
         "border.width: 1\n"
-        "window.titlebar.padding.width: 0\n"
-        "window.titlebar.padding.height: 3\n"
+        // horizontal padding gives buttons more breathing room from the edge
+        "window.titlebar.padding.width: 6\n"
+        "window.titlebar.padding.height: 4\n"
         "window.active.border.color:   %s\n"
         "window.inactive.border.color: %s\n\n",
         s_bord, s_bord);
@@ -211,11 +212,11 @@ void generate_labwc_theme(void) {
         "window.label.text.justify: center\n\n",
         s_fg, s_bord);
 
-    // button size: 20x20 — slightly bigger than the previous 18x18
+    // button size: 20x20, spacing between buttons
     fprintf(f,
         "window.button.width:  20\n"
         "window.button.height: 20\n"
-        "window.button.spacing: 4\n"
+        "window.button.spacing: 6\n"
         // hover: subtle rounded rectangle, no colored circle
         "window.button.hover.bg.color: %s\n"
         "window.button.hover.bg.corner-radius: 5\n"
