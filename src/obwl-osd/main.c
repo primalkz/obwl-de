@@ -19,23 +19,26 @@ static GtkWidget  *g_label   = NULL;
 static guint       g_hide_id = 0;
 
 static const char OSD_CSS[] =
+    // OSD uses theme colors so it looks right on both light and dark themes
     "window.osd {"
-    "  background-color: alpha(#1e1e1e, 0.92);"
-    "  border-radius: 12px;"
-    "  border: 1px solid #3d3d3d;"
+    "  background-color: @theme_base_color;"
+    "  border-radius: 14px;"
+    "  border: 1px solid @borders;"
     "}"
-    "progressbar trough {"
-    "  background-color: #383838;"
+    "window.osd progressbar trough {"
+    "  background-color: alpha(@theme_fg_color, 0.14);"
     "  border-radius: 3px;"
-    "  min-height: 6px;"
+    "  min-height: 5px;"
     "}"
-    "progressbar progress {"
-    "  background-color: #3a7bd5;"
+    "window.osd progressbar progress {"
+    "  background-color: @theme_selected_bg_color;"
     "  border-radius: 3px;"
     "}"
     ".osd-label {"
     "  font-size: 11px;"
-    "  color: #909090;"
+    "  font-weight: 600;"
+    "  color: @theme_fg_color;"
+    "  opacity: 0.65;"
     "}";
 
 static gboolean hide_osd(gpointer data) {
