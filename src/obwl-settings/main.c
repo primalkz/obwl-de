@@ -244,6 +244,9 @@ static GList *scan_theme_dirs(const char *base, bool cursor_only) {
 
 // ── standalone callbacks (no lambdas in C) ────────────────────────
 
+// forward declaration — defined below near the other theme callbacks
+static void broadcast_gtk_setting(const char *key, const char *value);
+
 static void on_gtk_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
     (void)p; (void)data;
     GListModel *model = gtk_drop_down_get_model(dd);
@@ -262,29 +265,8 @@ static void on_gtk_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) 
     // 2. persist to settings.ini
     write_gtk_setting("gtk-theme-name", actual);
 
-    /* 3. tell every other obwl component to apply the theme in their process.
-     *    GtkSettings is per-process — each process must call g_object_set
-     *    itself; writing settings.ini is not enough for running processes. */
-    const char *components[] = {
-        "org.obwl.Panel",
-        "org.obwl.Launcher",
-        "org.obwl.Wallpaper",
-        "org.obwl.Notify",
-        "org.obwl.Osd",
-        NULL
-    };
-    const char *paths[] = {
-        "/org/obwl/Panel",
-        "/org/obwl/Launcher",
-        "/org/obwl/Wallpaper",
-        "/org/freedesktop/Notifications",
-        "/org/obwl/Osd",
-        NULL
-    };
-    for (int i = 0; components[i]; i++) {
-        ipc_call(components[i], paths[i], components[i],
-            "SetTheme", g_variant_new("(s)", actual));
-    }
+    // 3. propagate to every running component (GtkSettings is per-process)
+    broadcast_gtk_setting("gtk-theme-name", actual);
 
     // 4. regenerate labwc themerc so window decorations also match
     generate_labwc_theme();
@@ -389,18 +371,54 @@ static void on_wallpaper_btn(GtkButton *btn, gpointer data) {
     g_object_unref(f); g_object_unref(fl); g_object_unref(dlg);
 }
 
+/* helper: broadcast a GtkSettings key change to all running obwl components.
+ * GtkSettings is per-process — writing settings.ini alone isn't enough. */
+static void broadcast_gtk_setting(const char *key, const char *value) {
+    // tell every running component to apply the setting in its own process
+    const char *dests[] = {
+        "org.obwl.Panel",    "org.obwl.Launcher",
+        "org.obwl.Wallpaper","org.obwl.Notify",
+        "org.obwl.Osd",      NULL
+    };
+    const char *paths[] = {
+        "/org/obwl/Panel",    "/org/obwl/Launcher",
+        "/org/obwl/Wallpaper","/org/freedesktop/Notifications",
+        "/org/obwl/Osd",      NULL
+    };
+    char method_name[64];
+    /* derive method: gtk-icon-theme-name -> SetIconTheme,
+     *                gtk-theme-name      -> SetTheme, etc.       */
+    if (strcmp(key, "gtk-icon-theme-name") == 0)
+        snprintf(method_name, sizeof(method_name), "SetIconTheme");
+    else if (strcmp(key, "gtk-theme-name") == 0)
+        snprintf(method_name, sizeof(method_name), "SetTheme");
+    else if (strcmp(key, "gtk-cursor-theme-name") == 0)
+        snprintf(method_name, sizeof(method_name), "SetCursorTheme");
+    else
+        return;
+
+    for (int i = 0; dests[i]; i++) {
+        /* fire-and-forget: if the component doesn't implement the method yet
+         * it just returns an error that we ignore */
+        ipc_call(dests[i], paths[i], dests[i],
+            method_name, g_variant_new("(s)", value));
+    }
+}
+
 static void on_icon_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
-    (void)p;
+    (void)p; (void)data;
     GListModel *model = gtk_drop_down_get_model(dd);
     guint sel = gtk_drop_down_get_selected(dd);
     if (sel == GTK_INVALID_LIST_POSITION) return;
     GtkStringObject *obj = GTK_STRING_OBJECT(g_list_model_get_item(model, sel));
     const char *name = gtk_string_object_get_string(obj);
+
+    // 1. apply to settings app itself
+    g_object_set(gtk_settings_get_default(), "gtk-icon-theme-name", name, NULL);
+    // 2. persist
     write_gtk_setting("gtk-icon-theme-name", name);
-    // tell running GTK4 apps to reload icons
-    GtkSettings *settings = gtk_settings_get_default();
-    g_object_set(settings, "gtk-icon-theme-name", name, NULL);
-    (void)data;
+    // 3. propagate to every other running component
+    broadcast_gtk_setting("gtk-icon-theme-name", name);
 }
 
 static void on_cursor_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
@@ -410,9 +428,9 @@ static void on_cursor_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer dat
     if (sel == GTK_INVALID_LIST_POSITION) return;
     GtkStringObject *obj = GTK_STRING_OBJECT(g_list_model_get_item(model, sel));
     const char *name = gtk_string_object_get_string(obj);
+    g_object_set(gtk_settings_get_default(), "gtk-cursor-theme-name", name, NULL);
     write_gtk_setting("gtk-cursor-theme-name", name);
-    GtkSettings *settings = gtk_settings_get_default();
-    g_object_set(settings, "gtk-cursor-theme-name", name, NULL);
+    broadcast_gtk_setting("gtk-cursor-theme-name", name);
 }
 
 static GtkWidget *build_appearance_page(void) {
@@ -588,7 +606,7 @@ static GtkWidget *build_appearance_page(void) {
         G_CALLBACK(on_corner_radius_changed), NULL);
     group_add(wd_group,
         srow("Corner Radius",
-             "Rounds the top titlebar corners (labwc SSD limitation: top only)",
+             "Titlebar corner rounding — enable CSD below for full 4-corner rounding",
              radius_spin, 16));
 
     // CSD toggle — full corner rounding (all 4 corners) requires CSD
@@ -607,8 +625,8 @@ static GtkWidget *build_appearance_page(void) {
     g_signal_connect(csd_sw, "notify::active",
         G_CALLBACK(on_csd_toggle), NULL);
     group_add(wd_group,
-        srow("Client-Side Decorations",
-             "Apps draw their own titlebars — gives full corner rounding on GTK4/Chrome/Electron",
+        srow("Full Window Rounding (CSD)",
+             "Apps draw own titlebars — all 4 corners round on GTK4, Chrome, Electron apps",
              csd_sw, 16));
 
     gtk_box_append(GTK_BOX(page), wd_group);
@@ -1081,7 +1099,8 @@ static void app_activate(GtkApplication *app, gpointer data) {
         gtk_widget_set_margin_bottom(row, 7);
 
         GtkWidget *ic = gtk_image_new_from_icon_name(NAV[i].icon);
-        gtk_image_set_pixel_size(GTK_IMAGE(ic), 18);
+        // 16px is a standard size in all icon themes — 18 misses size-fixed dirs
+        gtk_image_set_pixel_size(GTK_IMAGE(ic), 16);
         gtk_box_append(GTK_BOX(row), ic);
 
         GtkWidget *lbl = gtk_label_new(NAV[i].label);

@@ -310,8 +310,17 @@ static void handle_method(GDBusConnection *conn, const char *sender,
     } else if (strcmp(method, "SetTheme") == 0) {
         const char *name = NULL;
         g_variant_get(params, "(&s)", &name);
-        if (name)
-            g_object_set(gtk_settings_get_default(), "gtk-theme-name", name, NULL);
+        if (name) g_object_set(gtk_settings_get_default(), "gtk-theme-name", name, NULL);
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (strcmp(method, "SetIconTheme") == 0) {
+        const char *name = NULL;
+        g_variant_get(params, "(&s)", &name);
+        if (name) g_object_set(gtk_settings_get_default(), "gtk-icon-theme-name", name, NULL);
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (strcmp(method, "SetCursorTheme") == 0) {
+        const char *name = NULL;
+        g_variant_get(params, "(&s)", &name);
+        if (name) g_object_set(gtk_settings_get_default(), "gtk-cursor-theme-name", name, NULL);
         g_dbus_method_invocation_return_value(inv, NULL);
     } else {
         g_dbus_method_invocation_return_error(inv,
@@ -329,6 +338,12 @@ static const char iface_xml[] =
     "    <method name='Hide'/>"
     "    <method name='Toggle'/>"
     "    <method name='SetTheme'>"
+    "      <arg type='s' name='theme_name' direction='in'/>"
+    "    </method>"
+    "    <method name='SetIconTheme'>"
+    "      <arg type='s' name='theme_name' direction='in'/>"
+    "    </method>"
+    "    <method name='SetCursorTheme'>"
     "      <arg type='s' name='theme_name' direction='in'/>"
     "    </method>"
     "  </interface>"

@@ -33,11 +33,26 @@ static void handle_method(GDBusConnection *conn, const char *sender,
         const char *name = NULL;
         g_variant_get(params, "(&s)", &name);
         if (name) {
-            /* applying via GtkSettings in THIS process is what actually
-             * re-evaluates @theme_bg_color etc. in the panel's widgets */
-            g_object_set(gtk_settings_get_default(),
-                "gtk-theme-name", name, NULL);
-            log_info("GTK theme applied: %s", *name ? name : "(default)");
+            g_object_set(gtk_settings_get_default(), "gtk-theme-name", name, NULL);
+            log_info("GTK theme: %s", *name ? name : "(default)");
+        }
+        g_dbus_method_invocation_return_value(inv, NULL);
+
+    } else if (strcmp(method, "SetIconTheme") == 0) {
+        const char *name = NULL;
+        g_variant_get(params, "(&s)", &name);
+        if (name) {
+            g_object_set(gtk_settings_get_default(), "gtk-icon-theme-name", name, NULL);
+            log_info("icon theme: %s", name);
+        }
+        g_dbus_method_invocation_return_value(inv, NULL);
+
+    } else if (strcmp(method, "SetCursorTheme") == 0) {
+        const char *name = NULL;
+        g_variant_get(params, "(&s)", &name);
+        if (name) {
+            g_object_set(gtk_settings_get_default(), "gtk-cursor-theme-name", name, NULL);
+            log_info("cursor theme: %s", name);
         }
         g_dbus_method_invocation_return_value(inv, NULL);
 
@@ -55,6 +70,12 @@ static const char iface_xml[] =
     "  <interface name='org.obwl.Panel'>"
     "    <method name='Reload'/>"
     "    <method name='SetTheme'>"
+    "      <arg type='s' name='theme_name' direction='in'/>"
+    "    </method>"
+    "    <method name='SetIconTheme'>"
+    "      <arg type='s' name='theme_name' direction='in'/>"
+    "    </method>"
+    "    <method name='SetCursorTheme'>"
     "      <arg type='s' name='theme_name' direction='in'/>"
     "    </method>"
     "  </interface>"
