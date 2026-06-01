@@ -1039,12 +1039,13 @@ typedef struct {
 } NavItem;
 
 static const NavItem NAV[] = {
-    {"Appearance", "applications-graphics-symbolic",   "appearance"},
-    {"Fonts",      "font-x-generic-symbolic",           "fonts"},
-    {"Panel",      "view-columns-symbolic",             "panel"},
-    {"Desktop",    "user-desktop-symbolic",             "desktop"},
-    {"Power",      "battery-symbolic",                  "power"},
-    {"About",      "help-about-symbolic",               "about"},
+    // using non-symbolic names that exist in elementary-xfce and most themes
+    {"Appearance", "preferences-desktop",       "appearance"},
+    {"Fonts",      "preferences-desktop-font",  "fonts"},
+    {"Panel",      "preferences-other",         "panel"},
+    {"Desktop",    "preferences-system",        "desktop"},
+    {"Power",      "applications-system",       "power"},
+    {"About",      "help-about",                "about"},
 };
 
 static void on_nav_selected(GtkListBox *lb, GtkListBoxRow *row, gpointer stack) {
