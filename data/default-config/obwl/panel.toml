@@ -27,9 +27,14 @@ start  = ["menu-button"]
 center = ["clock"]
 end    = ["tray", "battery", "volume", "clock"]
 
+[launcher]
+# style: "spotlight" (compact search list like Spotlight/Alfred)
+#        "grid"      (large icon grid like Windows Start / GNOME)
+style = "spotlight"
+icon_size = 48      # icon size in grid mode (ignored in spotlight mode)
+
 [modules.clock]
 format   = "%a %b %-d · %H:%M"
-on_click = ""       # command to run when clicked, empty = nothing
 
 [modules.window-list]
 max_title_len = 24

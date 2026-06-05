@@ -50,10 +50,13 @@ static void handle_method(GDBusConnection *conn, const char *sender,
     } else if (strcmp(method, "SetCursorTheme") == 0) {
         const char *name = NULL;
         g_variant_get(params, "(&s)", &name);
-        if (name) {
-            g_object_set(gtk_settings_get_default(), "gtk-cursor-theme-name", name, NULL);
-            log_info("cursor theme: %s", name);
-        }
+        if (name) g_object_set(gtk_settings_get_default(), "gtk-cursor-theme-name", name, NULL);
+        g_dbus_method_invocation_return_value(inv, NULL);
+
+    } else if (strcmp(method, "SetFont") == 0) {
+        const char *name = NULL;
+        g_variant_get(params, "(&s)", &name);
+        if (name) g_object_set(gtk_settings_get_default(), "gtk-font-name", name, NULL);
         g_dbus_method_invocation_return_value(inv, NULL);
 
     } else {

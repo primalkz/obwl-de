@@ -162,7 +162,7 @@ static void load_css(GtkWindow *win) {
         gtk_css_provider_load_from_string(css, PANEL_CSS_FALLBACK);
     }
 
-    // APPLICATION priority (600) - theme variables like @theme_bg_color come from
+    // gtk loads theme providers at THEME priority (200), so our app-level variables like @theme_bg_color come from
     // the GTK theme at THEME priority (200), so they resolve correctly here
     gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(css),
         GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -272,7 +272,7 @@ PanelWindow *panel_window_new(GtkApplication *app) {
     gtk_layer_set_keyboard_mode(p->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
 
     // layout structure - three boxes inside a center box
-    // gtkCenterBox must also be told its orientation for left/right panels
+    // center box defaults to horizontal and needs explicit orientation update for left/right panels
     GtkOrientation orient = (p->edge == OBWL_EDGE_LEFT || p->edge == OBWL_EDGE_RIGHT)
         ? GTK_ORIENTATION_VERTICAL
         : GTK_ORIENTATION_HORIZONTAL;

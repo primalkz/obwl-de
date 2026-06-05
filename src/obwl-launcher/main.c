@@ -11,14 +11,22 @@
 
 // max results to show - more than this is overwhelming
 #define MAX_RESULTS 12
+#define MAX_GRID_RESULTS 40
+
+typedef enum {
+    LAUNCHER_STYLE_SPOTLIGHT,  // compact list (current default)
+    LAUNCHER_STYLE_GRID,       // large icon grid (Windows-style)
+} LauncherStyle;
 
 typedef struct {
     GtkApplication *app;
     GtkWindow      *win;
     GtkWidget      *search_entry;
-    GtkWidget      *results_box;
-    GList          *all_apps;    // full list, only scanned once
+    GtkWidget      *results_box;  // spotlight: GtkListBox, grid: GtkFlowBox
+    GList          *all_apps;
     bool            visible;
+    LauncherStyle   style;
+    int             icon_size;
 } LauncherState;
 
 static LauncherState *g_state = NULL;
@@ -37,24 +45,31 @@ static void launch_app(AppEntry *e) {
     }
 }
 
-static void on_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
-    (void)box; (void)data;
-
-    AppEntry *e = g_object_get_data(G_OBJECT(row), "app-entry");
-    if (e) launch_app(e);
-
-    // hide after launching
+static void launcher_hide(void) {
     gtk_widget_set_visible(GTK_WIDGET(g_state->win), false);
     g_state->visible = false;
     gtk_editable_set_text(GTK_EDITABLE(g_state->search_entry), "");
 }
 
-static void populate_results(const char *query) {
-    // clear old results
+static void on_row_activated(GtkListBox *box, GtkListBoxRow *row, gpointer data) {
+    (void)box; (void)data;
+    AppEntry *e = g_object_get_data(G_OBJECT(row), "app-entry");
+    if (e) launch_app(e);
+    launcher_hide();
+}
+
+// grid mode: clicking a FlowBox child button
+static void on_grid_app_clicked(GtkButton *btn, gpointer data) {
+    (void)btn;
+    AppEntry *e = data;
+    launch_app(e);
+    launcher_hide();
+}
+
+static void populate_spotlight(const char *query) {
     GtkWidget *child;
-    while ((child = gtk_widget_get_first_child(g_state->results_box)) != NULL) {
+    while ((child = gtk_widget_get_first_child(g_state->results_box)) != NULL)
         gtk_list_box_remove(GTK_LIST_BOX(g_state->results_box), child);
-    }
 
     if (!g_state->all_apps) return;
 
@@ -64,19 +79,17 @@ static void populate_results(const char *query) {
     for (GList *l = results; l && count < MAX_RESULTS; l = l->next, count++) {
         AppEntry *e = l->data;
 
-        GtkWidget *row_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        gtk_widget_set_margin_start(row_box, 8);
-        gtk_widget_set_margin_end(row_box, 8);
-        gtk_widget_set_margin_top(row_box, 6);
-        gtk_widget_set_margin_bottom(row_box, 6);
+        GtkWidget *row_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        gtk_widget_set_margin_start(row_box, 10);
+        gtk_widget_set_margin_end(row_box, 10);
+        gtk_widget_set_margin_top(row_box, 7);
+        gtk_widget_set_margin_bottom(row_box, 7);
 
-        // app icon
         GtkWidget *icon = gtk_image_new_from_icon_name(e->icon);
-        gtk_image_set_pixel_size(GTK_IMAGE(icon), 24);
+        gtk_image_set_pixel_size(GTK_IMAGE(icon), 28);
         gtk_box_append(GTK_BOX(row_box), icon);
 
-        // name + comment stacked vertically
-        GtkWidget *text_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        GtkWidget *text_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
         GtkWidget *name_label = gtk_label_new(e->name);
         gtk_widget_set_halign(name_label, GTK_ALIGN_START);
         gtk_widget_add_css_class(name_label, "launcher-app-name");
@@ -96,11 +109,65 @@ static void populate_results(const char *query) {
         GtkWidget *row = gtk_list_box_row_new();
         gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), row_box);
         g_object_set_data(G_OBJECT(row), "app-entry", e);
-
         gtk_list_box_append(GTK_LIST_BOX(g_state->results_box), row);
     }
 
-    g_list_free(results);  // shallow - don't free entries
+    g_list_free(results);
+}
+
+static void populate_grid(const char *query) {
+    // remove all current children from the FlowBox
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(g_state->results_box)) != NULL)
+        gtk_flow_box_remove(GTK_FLOW_BOX(g_state->results_box), child);
+
+    if (!g_state->all_apps) return;
+
+    GList *results = apps_search(g_state->all_apps, query);
+    int count = 0;
+    int icon_sz = g_state->icon_size > 0 ? g_state->icon_size : 48;
+
+    for (GList *l = results; l && count < MAX_GRID_RESULTS; l = l->next, count++) {
+        AppEntry *e = l->data;
+
+        // each grid cell: icon above name, as a flat button
+        GtkWidget *btn = gtk_button_new();
+        gtk_widget_add_css_class(btn, "launcher-grid-item");
+        gtk_widget_add_css_class(btn, "flat");
+        gtk_widget_set_size_request(btn, icon_sz + 20, icon_sz + 36);
+        g_signal_connect(btn, "clicked", G_CALLBACK(on_grid_app_clicked), e);
+
+        GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+        gtk_widget_set_halign(col, GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(col, GTK_ALIGN_CENTER);
+
+        GtkWidget *icon = gtk_image_new_from_icon_name(e->icon);
+        gtk_image_set_pixel_size(GTK_IMAGE(icon), icon_sz);
+        gtk_widget_set_halign(icon, GTK_ALIGN_CENTER);
+        gtk_box_append(GTK_BOX(col), icon);
+
+        GtkWidget *lbl = gtk_label_new(e->name);
+        gtk_label_set_ellipsize(GTK_LABEL(lbl), PANGO_ELLIPSIZE_END);
+        gtk_label_set_max_width_chars(GTK_LABEL(lbl), 10);
+        gtk_label_set_lines(GTK_LABEL(lbl), 2);
+        gtk_label_set_wrap(GTK_LABEL(lbl), true);
+        gtk_label_set_justify(GTK_LABEL(lbl), GTK_JUSTIFY_CENTER);
+        gtk_widget_set_halign(lbl, GTK_ALIGN_CENTER);
+        gtk_widget_add_css_class(lbl, "launcher-grid-label");
+        gtk_box_append(GTK_BOX(col), lbl);
+
+        gtk_button_set_child(GTK_BUTTON(btn), col);
+        gtk_flow_box_insert(GTK_FLOW_BOX(g_state->results_box), btn, -1);
+    }
+
+    g_list_free(results);
+}
+
+static void populate_results(const char *query) {
+    if (g_state->style == LAUNCHER_STYLE_GRID)
+        populate_grid(query);
+    else
+        populate_spotlight(query);
 }
 
 static void on_search_changed(GtkSearchEntry *entry, gpointer data) {
@@ -204,6 +271,16 @@ static void build_launcher_window(GtkApplication *app) {
         "  color: @theme_selected_fg_color;"
         "  opacity: 1;"
         "}"
+
+        // grid mode: icon cells
+        "window.launcher .launcher-grid-item {"
+        "  border-radius: 10px;"
+        "  padding: 8px 4px;"
+        "}"
+        "window.launcher .launcher-grid-label {"
+        "  font-size: 11px;"
+        "  color: @theme_fg_color;"
+        "}"
         ;
 
     GtkCssProvider *css = gtk_css_provider_new();
@@ -229,34 +306,66 @@ static void build_launcher_window(GtkApplication *app) {
     gtk_layer_set_layer(g_state->win, GTK_LAYER_SHELL_LAYER_OVERLAY);
     gtk_layer_set_namespace(g_state->win, "obwl-launcher");
     gtk_layer_set_exclusive_zone(g_state->win, -1);
-    // ON_DEMAND lets clicks outside reach the compositor — we close on focus-out
+    // ON_DEMAND lets clicks outside reach the compositor - we close on focus-out
     gtk_layer_set_keyboard_mode(g_state->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
     gtk_layer_set_anchor(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, true);
     gtk_layer_set_margin(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, 120);
 
+    // read launcher style from panel.toml
+    const char *cfg_path = config_path("panel.toml");
+    toml_table_t *pcfg = config_load(cfg_path);
+    toml_table_t *lcfg = config_table(pcfg, "launcher");
+    const char *style_str = config_str(lcfg, "style", "spotlight");
+    g_state->style = strcmp(style_str, "grid") == 0
+        ? LAUNCHER_STYLE_GRID : LAUNCHER_STYLE_SPOTLIGHT;
+    g_state->icon_size = (int)config_int(lcfg, "icon_size", 48);
+    config_free(pcfg);
+
+    bool is_grid = (g_state->style == LAUNCHER_STYLE_GRID);
+
+    // grid mode is wider and shows from top without margin
+    if (is_grid) {
+        gtk_window_set_default_size(g_state->win, 680, -1);
+        gtk_layer_set_margin(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, 60);
+    }
+
     GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 
-    // search entry
     g_state->search_entry = gtk_search_entry_new();
     gtk_widget_add_css_class(g_state->search_entry, "launcher-search");
     gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(g_state->search_entry),
-        "Search apps...");
+        is_grid ? "Search apps..." : "Search apps...");
     g_signal_connect(g_state->search_entry, "search-changed",
         G_CALLBACK(on_search_changed), NULL);
-
     gtk_box_append(GTK_BOX(vbox), g_state->search_entry);
 
-    // results list
-    g_state->results_box = gtk_list_box_new();
-    gtk_list_box_set_selection_mode(GTK_LIST_BOX(g_state->results_box),
-        GTK_SELECTION_BROWSE);
-    g_signal_connect(g_state->results_box, "row-activated",
-        G_CALLBACK(on_row_activated), NULL);
+    if (is_grid) {
+        // grid mode: GtkFlowBox with icon+label cells
+        g_state->results_box = gtk_flow_box_new();
+        gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(g_state->results_box),
+            GTK_SELECTION_NONE);
+        gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(g_state->results_box), true);
+        gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(g_state->results_box), 4);
+        gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(g_state->results_box), 6);
+        gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(g_state->results_box), 4);
+        gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(g_state->results_box), 4);
+        gtk_widget_set_margin_start(g_state->results_box, 8);
+        gtk_widget_set_margin_end(g_state->results_box, 8);
+        gtk_widget_set_margin_top(g_state->results_box, 8);
+        gtk_widget_set_margin_bottom(g_state->results_box, 8);
+    } else {
+        // spotlight mode: GtkListBox
+        g_state->results_box = gtk_list_box_new();
+        gtk_list_box_set_selection_mode(GTK_LIST_BOX(g_state->results_box),
+            GTK_SELECTION_BROWSE);
+        g_signal_connect(g_state->results_box, "row-activated",
+            G_CALLBACK(on_row_activated), NULL);
+    }
 
     GtkWidget *scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
         GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_widget_set_size_request(scroll, -1, 420);
+    gtk_widget_set_size_request(scroll, -1, is_grid ? 480 : 420);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), g_state->results_box);
     gtk_box_append(GTK_BOX(vbox), scroll);
 

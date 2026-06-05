@@ -34,9 +34,9 @@ static GdkRGBA clamp_rgb(GdkRGBA c) {
 
 /* ── SVG button generation ──────────────────────────────────────────── *
  * Design: refined geometric restraint.                                  *
- * Icons float as pure intention — hairline strokes, zero ornamentation. *
+ * Icons float as pure intention - hairline strokes, zero ornamentation. *
  * X: diagonals balanced to center point.                                *
- * Max: rx="1.5" rounded square — contemporary without being soft.       *
+ * Max: rx="1.5" rounded square - contemporary without being soft.       *
  * Min: 8px dash, optically centered on 24px canvas.                    */
 
 static void write_svg(const char *dir, const char *name, const char *svg) {
@@ -49,7 +49,7 @@ static void write_svg(const char *dir, const char *name, const char *svg) {
 static void write_button_svgs(const char *theme_dir, const char *color) {
     char buf[1024];
 
-    // close — thin X, hairline at rest, full weight on hover
+    // close - thin X, hairline at rest, full weight on hover
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
         "<g stroke='%s' stroke-width='1.7' stroke-linecap='round' fill='none' opacity='0.50'>"
@@ -66,7 +66,7 @@ static void write_button_svgs(const char *theme_dir, const char *color) {
         "</g></svg>", color);
     write_svg(theme_dir, "close_hover-active.svg", buf);
 
-    // maximize — clean square outline, rx=1.5 for modern roundness
+    // maximize - clean square outline, rx=1.5 for modern roundness
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
         "<rect x='7.5' y='7.5' width='9' height='9' rx='1.5'"
@@ -81,7 +81,7 @@ static void write_button_svgs(const char *theme_dir, const char *color) {
         "</svg>", color);
     write_svg(theme_dir, "max_hover-active.svg", buf);
 
-    // iconify — 8px dash, perfectly centered
+    // iconify - 8px dash, perfectly centered
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
         "<line x1='8' y1='12' x2='16' y2='12'"
@@ -146,7 +146,7 @@ void generate_labwc_theme(void) {
     FILE *f = fopen(path, "w");
     if (!f) { log_error("theme-gen: %s", path); return; }
 
-    fputs("# auto-generated — matches GTK theme\n\n", f);
+    fputs("# auto-generated - matches GTK theme\n\n", f);
     fprintf(f, "border.width: 1\n"
                "window.titlebar.padding.width:  6\n"
                "window.titlebar.padding.height: 4\n"

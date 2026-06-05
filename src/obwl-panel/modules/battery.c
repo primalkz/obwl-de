@@ -47,7 +47,7 @@ static gboolean poll_battery(gpointer user_data) {
         1000, NULL, &err);
 
     if (err || !result) {
-        // UPower not available or no battery
+        // upow not available or no real battery
         gtk_widget_set_visible(d->box, false);
         if (err) g_error_free(err);
         g_object_unref(bus);
@@ -83,6 +83,20 @@ static gboolean poll_battery(gpointer user_data) {
 
     GVariant *dict;
     g_variant_get(props, "(@a{sv})", &dict);
+
+    /* UPower device types: 0=Unknown, 1=LinePower, 2=Battery, 3=UPS ...
+     * Hide on desktops: Type 0 (Unknown) means no real battery detected */
+    guint32 dev_type = 0;
+    GVariant *tv = g_variant_lookup_value(dict, "Type", NULL);
+    if (tv) { dev_type = g_variant_get_uint32(tv); g_variant_unref(tv); }
+
+    if (dev_type != 2) {  // 2 = Battery
+        gtk_widget_set_visible(d->box, false);
+        g_variant_unref(dict);
+        g_variant_unref(props);
+        g_object_unref(bus);
+        return G_SOURCE_CONTINUE;
+    }
 
     double pct_d = 0.0;
     GVariant *v = g_variant_lookup_value(dict, "Percentage", NULL);

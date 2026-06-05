@@ -13,7 +13,7 @@
 #include "theme-gen.h"
 
 /*
- * obwl settings — 2026-style preferences app.
+ * obwl settings - 2026-style preferences app.
  * uses native GTK4 widgets and Adwaita CSS classes throughout.
  * all changes apply live via DBus or file writes + labwc -r.
  */
@@ -244,7 +244,7 @@ static GList *scan_theme_dirs(const char *base, bool cursor_only) {
 
 // ── standalone callbacks (no lambdas in C) ────────────────────────
 
-// forward declaration — defined below near the other theme callbacks
+// forward declaration - defined below near the other theme callbacks
 static void broadcast_gtk_setting(const char *key, const char *value);
 
 static void on_gtk_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
@@ -372,7 +372,7 @@ static void on_wallpaper_btn(GtkButton *btn, gpointer data) {
 }
 
 /* helper: broadcast a GtkSettings key change to all running obwl components.
- * GtkSettings is per-process — writing settings.ini alone isn't enough. */
+ * GtkSettings is per-process - writing settings.ini alone isn't enough. */
 static void broadcast_gtk_setting(const char *key, const char *value) {
     // tell every running component to apply the setting in its own process
     const char *dests[] = {
@@ -394,6 +394,8 @@ static void broadcast_gtk_setting(const char *key, const char *value) {
         snprintf(method_name, sizeof(method_name), "SetTheme");
     else if (strcmp(key, "gtk-cursor-theme-name") == 0)
         snprintf(method_name, sizeof(method_name), "SetCursorTheme");
+    else if (strcmp(key, "gtk-font-name") == 0)
+        snprintf(method_name, sizeof(method_name), "SetFont");
     else
         return;
 
@@ -606,10 +608,10 @@ static GtkWidget *build_appearance_page(void) {
         G_CALLBACK(on_corner_radius_changed), NULL);
     group_add(wd_group,
         srow("Corner Radius",
-             "Titlebar corner rounding — enable CSD below for full 4-corner rounding",
+             "Titlebar corner rounding - enable CSD below for full 4-corner rounding",
              radius_spin, 16));
 
-    // CSD toggle — full corner rounding (all 4 corners) requires CSD
+    // CSD toggle - full corner rounding (all 4 corners) requires CSD
     GtkWidget *csd_sw = gtk_switch_new();
     // read current rc.xml decoration setting
     {
@@ -626,7 +628,7 @@ static GtkWidget *build_appearance_page(void) {
         G_CALLBACK(on_csd_toggle), NULL);
     group_add(wd_group,
         srow("Full Window Rounding (CSD)",
-             "Apps draw own titlebars — all 4 corners round on GTK4, Chrome, Electron apps",
+             "Apps draw own titlebars - all 4 corners round on GTK4, Chrome, Electron apps",
              csd_sw, 16));
 
     gtk_box_append(GTK_BOX(page), wd_group);
@@ -638,14 +640,58 @@ static GtkWidget *build_appearance_page(void) {
 
 static void on_font_changed(GtkFontDialogButton *btn, GParamSpec *p, gpointer data) {
     (void)p;
-    const char *key = data;  // "gtk-font-name" or "gtk-monospace-font-name"
+    const char *key = data;
     PangoFontDescription *desc = gtk_font_dialog_button_get_font_desc(btn);
     if (!desc) return;
     char *font_str = pango_font_description_to_string(desc);
+
+    // 1. apply to this process
+    g_object_set(gtk_settings_get_default(), key, font_str, NULL);
+    // 2. persist
     write_gtk_setting(key, font_str);
-    GtkSettings *s = gtk_settings_get_default();
-    if (strcmp(key, "gtk-font-name") == 0)
-        g_object_set(s, "gtk-font-name", font_str, NULL);
+    // 3. broadcast to all running components
+    broadcast_gtk_setting(key, font_str);
+
+    // 4. update labwc titlebar font - extract family name from pango desc
+    if (strcmp(key, "gtk-font-name") == 0) {
+        const char *family = pango_font_description_get_family(desc);
+        int size = pango_font_description_get_size(desc) / PANGO_SCALE;
+        if (size <= 0) size = 10;
+
+        // update rc.xml font elements
+        const char *home_dir = getenv("HOME") ?: "/tmp";
+        char rc_path[512];
+        snprintf(rc_path, sizeof(rc_path), "%s/.config/labwc/rc.xml", home_dir);
+        char *rc = NULL;
+        g_file_get_contents(rc_path, &rc, NULL, NULL);
+        if (rc && family) {
+            // replace every <name>FONT</name> inside <font> blocks
+            GString *out = g_string_new(rc);
+            gchar *pos = out->str;
+            int replacements = 0;
+            while ((pos = strstr(pos, "<font ")) && replacements < 6) {
+                gchar *name_start = strstr(pos, "<name>");
+                gchar *name_end   = name_start ? strstr(name_start, "</name>") : NULL;
+                if (!name_start || !name_end) break;
+                gsize start = name_start - out->str;
+                gsize len   = (name_end + strlen("</name>")) - name_start;
+                char replacement[256];
+                snprintf(replacement, sizeof(replacement),
+                    "<name>%s</name>", family);
+                g_string_erase(out, start, len);
+                g_string_insert(out, start, replacement);
+                pos = out->str + start + strlen(replacement);
+                replacements++;
+            }
+            g_file_set_contents(rc_path, out->str, -1, NULL);
+            g_string_free(out, true);
+            g_free(rc);
+            g_spawn_command_line_async("labwc -r", NULL);
+        } else {
+            g_free(rc);
+        }
+    }
+
     g_free(font_str);
 }
 
@@ -671,7 +717,7 @@ static GtkWidget *make_font_btn(const char *gtk_key) {
     GtkWidget *btn = gtk_font_dialog_button_new(dlg);
     g_object_unref(dlg);
 
-    /* defer set_font_desc until after the button has a display context —
+    /* defer set_font_desc until after the button has a display context -
      * calling it before realize segfaults inside gtk_font_dialog_get_font_map */
     FontBtnInitData *d = g_new0(FontBtnInitData, 1);
     d->btn      = btn;
@@ -730,7 +776,7 @@ static GtkWidget *build_fonts_page(void) {
         "Used in menus, labels, and all UI text",
         make_font_btn("gtk-font-name"), 16));
 
-    /* gtk-monospace-font-name was removed in GTK4 — monospace is configured
+    /* gtk-monospace-font-name was removed in GTK4 - monospace is configured
      * via fontconfig's 'monospace' alias (see 99-obwl-rendering.conf) */
     GtkWidget *mono_info = gtk_label_new(
         "Monospace font is set via fontconfig.\n"
@@ -755,7 +801,7 @@ static GtkWidget *build_fonts_page(void) {
     gtk_drop_down_set_selected(GTK_DROP_DOWN(aa_dd), 2);  // default RGB
     g_signal_connect(aa_dd, "notify::selected", G_CALLBACK(on_aa_changed), NULL);
     group_add(rend_group, srow("Antialiasing",
-        "Font smoothing method — Subpixel is sharpest on LCD", aa_dd, 16));
+        "Font smoothing method - Subpixel is sharpest on LCD", aa_dd, 16));
 
     // hinting
     GtkWidget *hint_dd = gtk_drop_down_new_from_strings(
@@ -775,7 +821,7 @@ static GtkWidget *build_fonts_page(void) {
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(dpi_spin), display_dpi);
     g_signal_connect(dpi_spin, "value-changed", G_CALLBACK(on_dpi_changed), NULL);
     group_add(rend_group, srow("DPI",
-        "Text density — 96 is standard, 192 for HiDPI", dpi_spin, 16));
+        "Text density - 96 is standard, 192 for HiDPI", dpi_spin, 16));
 
     gtk_box_append(GTK_BOX(page), rend_group);
 
@@ -792,6 +838,14 @@ static GtkWidget *build_fonts_page(void) {
 }
 
 // ── Panel page ─────────────────────────────────────────────────────
+
+static void on_launcher_style_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
+    (void)p; (void)data;
+    const char *vals[] = {"spotlight", "grid"};
+    guint s = gtk_drop_down_get_selected(dd);
+    if (s >= 2) return;
+    write_toml_str(config_path("panel.toml"), "launcher", "style", vals[s]);
+}
 
 static void on_edge(GtkDropDown *dd, GParamSpec *p, gpointer data) {
     (void)p; (void)data;
@@ -833,6 +887,7 @@ static GtkWidget *build_panel_page(void) {
 
     toml_table_t *cfg  = config_load(config_path("panel.toml"));
     toml_table_t *pcfg = config_table(cfg, "panel");
+    toml_table_t *lcfg = config_table(cfg, "launcher");
 
     // ── layout ──
     gtk_box_append(GTK_BOX(page), section_header("Layout"));
@@ -869,6 +924,25 @@ static GtkWidget *build_panel_page(void) {
         srow("Height", "Panel thickness in pixels (applies live)", h_spin, 16));
 
     gtk_box_append(GTK_BOX(page), layout_group);
+
+    // ── launcher style ──
+    gtk_box_append(GTK_BOX(page), section_header("App Launcher"));
+    GtkWidget *launcher_group = make_group();
+
+    GtkWidget *launcher_style_dd = gtk_drop_down_new_from_strings(
+        (const char *[]){"Spotlight  (compact list)", "Grid  (large icons, Windows-style)", NULL});
+
+    const char *cur_ls = config_str(lcfg, "style", "spotlight");
+    if (strcmp(cur_ls, "grid") == 0)
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(launcher_style_dd), 1);
+
+    g_signal_connect(launcher_style_dd, "notify::selected",
+        G_CALLBACK(on_launcher_style_changed), NULL);
+
+    group_add(launcher_group, srow("Launcher Style",
+        "Restart session to apply — changes how apps are displayed", launcher_style_dd, 16));
+
+    gtk_box_append(GTK_BOX(page), launcher_group);
 
     // ── customize panel CSS ──
     gtk_box_append(GTK_BOX(page), section_header("Style"));
@@ -1099,7 +1173,7 @@ static void app_activate(GtkApplication *app, gpointer data) {
         gtk_widget_set_margin_bottom(row, 7);
 
         GtkWidget *ic = gtk_image_new_from_icon_name(NAV[i].icon);
-        // 16px is a standard size in all icon themes — 18 misses size-fixed dirs
+        // 16px is a standard size in all icon themes - 18 misses size-fixed dirs
         gtk_image_set_pixel_size(GTK_IMAGE(ic), 16);
         gtk_box_append(GTK_BOX(row), ic);
 

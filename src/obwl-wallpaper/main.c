@@ -124,7 +124,7 @@ static void on_wallpaper_realize(GtkWidget *widget, gpointer data) {
 
 // --- monitor hotplug ---
 // gdkDisplay no longer has monitor-added/removed signals in GTK4 4.12+
-// instead, gdk_display_get_monitors() returns a GListModel and we watch
+// watch the GListModel returned by gdk_display_get_monitors() instead
 // its "items-changed" signal
 
 static void on_monitors_changed(GListModel *monitors,

@@ -9,7 +9,7 @@
 /*
  * quick-settings popover.
  *
- * NO hardcoded CSS here — all styling comes from panel.css so the popover
+ * NO hardcoded CSS here - all styling comes from panel.css so the popover
  * automatically adapts to whatever GTK theme the user has selected.
  * The .qs-tile, .qs-tile.active, scale etc. rules are in panel.css.
  */
@@ -280,7 +280,7 @@ static GtkWidget *build_qs_body(void) {
         qs_slider("audio-volume-medium-symbolic", "Volume",
             vol, 0, 100, G_CALLBACK(on_vol_changed)));
 
-    // brightness — only show if brightnessctl finds a backlight
+    // brightness - only show if brightnessctl finds a backlight
     char *bmax = NULL;
     g_spawn_command_line_sync("brightnessctl max", &bmax, NULL, NULL, NULL);
     if (bmax && atol(bmax) > 0) {

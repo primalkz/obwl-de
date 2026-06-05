@@ -130,7 +130,7 @@ void supervise_stop(int timeout_ms) {
         g_usleep(50000);
     }
 
-    // SIGKILL anything still alive
+    // sigkill anything that ignored sigterm
     for (GList *l = g_children; l; l = l->next) {
         Child *c = l->data;
         if (c->pid > 0) {

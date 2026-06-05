@@ -93,7 +93,7 @@ static gboolean on_toast_timeout(gpointer data) {
     Toast *t = data;
     t->timer_id = 0;
 
-    // notificationClosed reason 1 = expired
+    // reason 1 = expired (timed out)
     if (g_bus) {
         g_dbus_connection_emit_signal(g_bus, NULL,
             "/org/freedesktop/Notifications",

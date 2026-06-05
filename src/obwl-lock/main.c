@@ -20,7 +20,7 @@ typedef struct {
     struct ext_session_lock_v1         *lock;
     struct wl_seat      *seat;
 
-    GList    *surfaces;  // LockSurface per output
+    GList    *surfaces;  // one per connected output
     GtkApplication *app;
 
     bool locked;

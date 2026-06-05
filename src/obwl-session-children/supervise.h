@@ -7,7 +7,7 @@ typedef struct Child Child;
 
 typedef struct {
     const char *name;     // for logging
-    const char *argv[8];  // NULL-terminated command + args
+    const char *argv[8];  // null-terminated
     bool        respawn;  // should we restart this if it crashes?
 } ChildSpec;
 
