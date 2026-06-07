@@ -885,8 +885,13 @@ static GtkWidget *build_panel_page(void) {
     gtk_widget_set_margin_bottom(title, 16);
     gtk_box_append(GTK_BOX(page), title);
 
-    toml_table_t *cfg  = config_load(config_path("panel.toml"));
-    toml_table_t *pcfg = config_table(cfg, "panel");
+    toml_table_t *cfg = config_load(config_path("panel.toml"));
+
+    // read from [[panels]][0] if present, fall back to [panel]
+    toml_array_t *panels_arr = config_array(cfg, "panels");
+    toml_table_t *pcfg = (panels_arr && toml_array_nelem(panels_arr) > 0)
+        ? toml_table_at(panels_arr, 0)
+        : config_table(cfg, "panel");
     toml_table_t *lcfg = config_table(cfg, "launcher");
 
     // ── layout ──

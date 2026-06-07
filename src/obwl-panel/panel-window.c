@@ -9,7 +9,6 @@ struct PanelWindow {
     GtkApplication *app;
     GtkWindow      *win;
 
-    // the three layout zones
     GtkWidget *box_start;
     GtkWidget *box_center;
     GtkWidget *box_end;
@@ -18,6 +17,7 @@ struct PanelWindow {
     ObwlEdge edge;
     int      size;
     char     preset[32];
+    int      panel_idx;  // index into [[panels]] array, or -1 for legacy
 };
 
 // CSS is loaded from ~/.config/obwl/panel.css (installed from data/default-config)
@@ -240,15 +240,24 @@ static void build_layout(PanelWindow *p, toml_table_t *cfg) {
     }
 }
 
-PanelWindow *panel_window_new(GtkApplication *app) {
+PanelWindow *panel_window_new(GtkApplication *app, int panel_idx) {
     PanelWindow *p = g_new0(PanelWindow, 1);
     p->app = app;
 
-    // load config
     const char *cfg_file = config_path("panel.toml");
     toml_table_t *cfg = config_load(cfg_file);
 
-    toml_table_t *panel_cfg = config_table(cfg, "panel");
+    /* try [[panels]] array first (new multi-panel format).
+     * fall back to legacy [panel] section if array not present. */
+    toml_table_t *panel_cfg = NULL;
+    toml_array_t *panels_arr = config_array(cfg, "panels");
+    if (panels_arr && panel_idx >= 0 && panel_idx < toml_array_nelem(panels_arr)) {
+        panel_cfg = toml_table_at(panels_arr, panel_idx);
+    } else {
+        panel_cfg = config_table(cfg, "panel");
+    }
+
+    p->panel_idx = panel_idx;
     p->edge = layer_edge_from_str(config_str(panel_cfg, "edge", "top"));
     p->size = (int)config_int(panel_cfg, "size", 32);
     snprintf(p->preset, sizeof(p->preset), "%s",
@@ -312,7 +321,14 @@ void panel_window_reload(PanelWindow *p) {
     const char *cfg_file = config_path("panel.toml");
     toml_table_t *cfg = config_load(cfg_file);
 
-    toml_table_t *panel_cfg = config_table(cfg, "panel");
+    // find the correct panel config entry
+    toml_table_t *panel_cfg = NULL;
+    toml_array_t *panels_arr = config_array(cfg, "panels");
+    if (panels_arr && p->panel_idx >= 0 && p->panel_idx < toml_array_nelem(panels_arr))
+        panel_cfg = toml_table_at(panels_arr, p->panel_idx);
+    else
+        panel_cfg = config_table(cfg, "panel");
+
     ObwlEdge new_edge = layer_edge_from_str(config_str(panel_cfg, "edge", "top"));
     int new_size = (int)config_int(panel_cfg, "size", 32);
     const char *new_preset = config_str(panel_cfg, "preset", "mac");
@@ -352,4 +368,35 @@ void panel_window_reload(PanelWindow *p) {
 void panel_window_free(PanelWindow *p) {
     gtk_window_destroy(p->win);
     g_free(p);
+}
+
+/* create all panels from the [[panels]] array in panel.toml.
+ * falls back to a single panel from legacy [panel] if no array. */
+GPtrArray *panels_create_all(GtkApplication *app) {
+    GPtrArray *arr = g_ptr_array_new();
+
+    const char *cfg_file = config_path("panel.toml");
+    toml_table_t *cfg = config_load(cfg_file);
+    toml_array_t *panels_arr = config_array(cfg, "panels");
+    int n = panels_arr ? toml_array_nelem(panels_arr) : 0;
+    config_free(cfg);
+
+    if (n > 0) {
+        for (int i = 0; i < n; i++) {
+            PanelWindow *pw = panel_window_new(app, i);
+            g_ptr_array_add(arr, pw);
+        }
+    } else {
+        // legacy format: one panel from [panel] section
+        PanelWindow *pw = panel_window_new(app, -1);
+        g_ptr_array_add(arr, pw);
+    }
+
+    log_info("created %u panel(s)", arr->len);
+    return arr;
+}
+
+void panels_reload_all(GPtrArray *panels) {
+    for (guint i = 0; i < panels->len; i++)
+        panel_window_reload(g_ptr_array_index(panels, i));
 }

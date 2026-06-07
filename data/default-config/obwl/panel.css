@@ -38,12 +38,30 @@ window.panel.right  { border-left:   1px solid @borders; border-bottom: none; }
 /* ── section containers ─────────────────────────────────────────────── */
 .panel-box { padding: 0 6px; }
 
-/* ── all buttons in panel — GTK .flat handles colors, we handle size ── */
-window.panel button.flat {
+/* ── all buttons in panel: remove every adwaita default, then restyle ──
+ * menubutton > button targets the inner GtkButton that adwaita adds a
+ * visible border to even when the outer widget has .flat applied. */
+window.panel button.flat,
+window.panel menubutton > button {
+    all:           unset;
     min-height:    0;
     min-width:     0;
     padding:       4px 8px;
     border-radius: 6px;
+    cursor:        default;
+    color:         @theme_fg_color;
+    transition:    background-color 100ms ease;
+}
+window.panel button.flat:hover,
+window.panel menubutton > button:hover {
+    background-color: alpha(@theme_fg_color, 0.10);
+}
+window.panel button.flat:active,
+window.panel menubutton > button:active {
+    background-color: alpha(@theme_fg_color, 0.18);
+}
+window.panel menubutton > button image {
+    color: @theme_fg_color;
 }
 
 /* ── clock ──────────────────────────────────────────────────────────── */

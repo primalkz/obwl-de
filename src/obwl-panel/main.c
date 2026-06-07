@@ -6,7 +6,7 @@
 #include "../common/log.h"
 #include "../common/ipc.h"
 
-static PanelWindow *g_panel = NULL;
+static GPtrArray *g_panels = NULL;  // all active panel windows
 
 /*
  * org.obwl.Panel DBus interface
@@ -25,8 +25,8 @@ static void handle_method(GDBusConnection *conn, const char *sender,
     (void)conn; (void)sender; (void)path; (void)iface; (void)data;
 
     if (strcmp(method, "Reload") == 0) {
-        if (g_panel)
-            panel_window_reload(g_panel);
+        if (g_panels)
+            panels_reload_all(g_panels);
         g_dbus_method_invocation_return_value(inv, NULL);
 
     } else if (strcmp(method, "SetTheme") == 0) {
@@ -87,7 +87,7 @@ static const char iface_xml[] =
 static void app_activate(GtkApplication *app, gpointer data) {
     (void)data;
 
-    g_panel = panel_window_new(app);
+    g_panels = panels_create_all(app);
 
     GDBusConnection *conn = g_application_get_dbus_connection(G_APPLICATION(app));
     GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
@@ -118,7 +118,11 @@ int main(int argc, char *argv[]) {
 
     int status = g_application_run(G_APPLICATION(app), argc, argv);
 
-    if (g_panel) panel_window_free(g_panel);
+    if (g_panels) {
+        for (guint i = 0; i < g_panels->len; i++)
+            panel_window_free(g_ptr_array_index(g_panels, i));
+        g_ptr_array_free(g_panels, true);
+    }
     g_object_unref(app);
     return status;
 }

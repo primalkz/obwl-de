@@ -1,58 +1,36 @@
-[panel]
-edge   = "top"      # top | bottom | left | right
-size   = 32         # height for top/bottom, width for left/right
-gap    = 0
-preset = "mac"      # mac | windows | custom
-font   = "Inter 10"
-opacity = 0.95
+# each [[panels]] entry is an independent panel.
+# add more [[panels]] blocks to have multiple panels.
+# in settings: Panel page shows a list — use + to add, x to remove.
 
-# the panel background color - overrides GTK theme if set
-# background_color = "#242424"
-
-[layout.mac]
-# mac-style: apple menu on left, clock centered, status icons on right
-start  = ["menu-button", "active-app"]
-center = ["clock"]
-end    = ["battery", "volume", "network", "quick-settings"]
-
-[layout.windows]
-# windows-style: start button + taskbar on left, clock + tray on right
-start  = ["launcher-button", "window-list"]
-center = []
-end    = ["tray", "workspaces", "clock", "battery", "volume", "network", "quick-settings"]
-
-[layout.custom]
-# define your own layout here when preset = "custom"
-start  = ["menu-button"]
-center = ["clock"]
-end    = ["tray", "battery", "volume", "clock"]
+[[panels]]
+id     = "main"
+edge   = "top"
+size   = 32
+preset = "mac"
 
 [launcher]
-# style: "spotlight" (compact search list like Spotlight/Alfred)
-#        "grid"      (large icon grid like Windows Start / GNOME)
-style = "spotlight"
-icon_size = 48      # icon size in grid mode (ignored in spotlight mode)
+# style: "spotlight" (compact search list) or "grid" (icon grid)
+style     = "spotlight"
+icon_size = 48
 
 [modules.clock]
-format   = "%a %b %-d · %H:%M"
+format = "%a %b %-d · %H:%M"
+
+[modules.menu-button]
+icon = "open-menu-symbolic"
 
 [modules.window-list]
 max_title_len = 24
 show_icons    = true
 icon_size     = 16
 
-[modules.menu-button]
-# icon for the mac-style menu/launcher button
-# view-app-grid-symbolic is in Adwaita and most modern themes
-icon = "open-menu-symbolic"
-
 [modules.battery]
 show_percentage = true
-warn_at         = 20    # percent
+warn_at         = 20
 critical_at     = 10
 
 [modules.volume]
-scroll_step = 5         # percent per scroll tick
+scroll_step = 5
 
 [modules.network]
 show_ssid = true

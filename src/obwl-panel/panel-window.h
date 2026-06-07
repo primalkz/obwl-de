@@ -6,9 +6,13 @@
 
 typedef struct PanelWindow PanelWindow;
 
-// create the panel - reads from panel.toml
-PanelWindow *panel_window_new(GtkApplication *app);
+/* create a panel from a specific [[panels]] entry by index.
+ * pass idx=-1 to fall back to legacy [panel] section. */
+PanelWindow *panel_window_new(GtkApplication *app, int panel_idx);
 void         panel_window_free(PanelWindow *panel);
+void         panel_window_reload(PanelWindow *panel);
 
-// reload config and rebuild all modules without destroying the window
-void panel_window_reload(PanelWindow *panel);
+/* create all panels defined in panel.toml [[panels]] array.
+ * returns a NULL-terminated GPtrArray — caller owns it. */
+GPtrArray   *panels_create_all(GtkApplication *app);
+void         panels_reload_all(GPtrArray *panels);

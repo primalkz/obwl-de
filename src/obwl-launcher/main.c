@@ -86,7 +86,7 @@ static void populate_spotlight(const char *query) {
         gtk_widget_set_margin_bottom(row_box, 7);
 
         GtkWidget *icon = gtk_image_new_from_icon_name(e->icon);
-        gtk_image_set_pixel_size(GTK_IMAGE(icon), 28);
+        gtk_image_set_pixel_size(GTK_IMAGE(icon), 32);
         gtk_box_append(GTK_BOX(row_box), icon);
 
         GtkWidget *text_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
@@ -210,76 +210,100 @@ static void on_launcher_focus_change(GtkWindow *win, GParamSpec *p, gpointer dat
 }
 
 static void build_launcher_window(GtkApplication *app) {
+    // launcher CSS from frontend-design review — no hardcoded colors
     static const char LAUNCHER_CSS[] =
-        /* window - uses theme base color so dark themes = dark launcher,
-         * light themes = light launcher automatically */
         "window.launcher {"
         "  background-color: @theme_base_color;"
         "  border-radius: 14px;"
-        "  border: 1px solid @borders;"
-        "}"
-
-        // search entry - structural only, theme handles colors
-        "window.launcher .launcher-search {"
-        "  font-size: 20px;"
-        "  padding: 14px 18px;"
-        "  background: transparent;"
         "  border: none;"
-        "  border-bottom: 1px solid @borders;"
         "}"
 
-        /* THE KEY FIX: listbox has a white/theme background by default -
-         * make it transparent so the window.launcher background shows */
+        // search: weight 300, hairline underline separator
+        "window.launcher .launcher-search {"
+        "  all: unset;"
+        "  font-size: 22px;"
+        "  font-weight: 300;"
+        "  padding: 18px 20px 14px 20px;"
+        "  color: @theme_fg_color;"
+        "  caret-color: @theme_selected_bg_color;"
+        "  border-bottom: 1.5px solid alpha(@theme_fg_color, 0.08);"
+        "  letter-spacing: 0.3px;"
+        "  display: block;"
+        "}"
+        "window.launcher .launcher-search placeholder {"
+        "  color: alpha(@theme_fg_color, 0.28);"
+        "}"
+
+        // spotlight: listbox
         "window.launcher listbox {"
         "  background: transparent;"
         "  border: none;"
-        "  padding: 6px;"
+        "  padding: 8px 10px 10px 10px;"
         "}"
-
-        // rows: structural only, theme handles text color
         "window.launcher listbox > row {"
         "  all: unset;"
         "  display: block;"
         "  border-radius: 10px;"
-        "  padding: 8px 12px;"
+        "  padding: 9px 12px;"
         "  margin: 2px 0;"
         "  transition: background-color 80ms ease;"
+        "  cursor: default;"
         "}"
         "window.launcher listbox > row:hover {"
-        "  background-color: rgba(255,255,255,0.08);"
-        "}"
-        "window.launcher listbox > row:selected {"
-        "  background-color: #0a84ff;"
-        "}"
-
-        // text colors - use theme fg color, not hardcoded
-        "window.launcher .launcher-app-name {"
-        "  font-size: 14px;"
-        "  font-weight: 500;"
-        "  color: @theme_fg_color;"
-        "}"
-        "window.launcher .launcher-app-sub {"
-        "  font-size: 11px;"
-        "  color: @theme_fg_color;"
-        "  opacity: 0.55;"
+        "  background-color: alpha(@theme_fg_color, 0.07);"
         "}"
         "window.launcher listbox > row:selected {"
         "  background-color: @theme_selected_bg_color;"
         "}"
-        "window.launcher listbox > row:selected .launcher-app-name,"
+
+        // app name and subtitle
+        "window.launcher .launcher-app-name {"
+        "  font-size: 14px;"
+        "  font-weight: 500;"
+        "  color: @theme_fg_color;"
+        "  letter-spacing: 0.1px;"
+        "}"
+        "window.launcher .launcher-app-sub {"
+        "  font-size: 11.5px;"
+        "  color: @theme_fg_color;"
+        "  opacity: 0.50;"
+        "  margin-top: 1px;"
+        "}"
+        "window.launcher listbox > row:selected .launcher-app-name {"
+        "  color: @theme_selected_fg_color;"
+        "}"
         "window.launcher listbox > row:selected .launcher-app-sub {"
         "  color: @theme_selected_fg_color;"
-        "  opacity: 1;"
+        "  opacity: 0.75;"
         "}"
 
-        // grid mode: icon cells
+        // grid mode
+        "window.launcher flowbox {"
+        "  background: transparent;"
+        "  border: none;"
+        "  padding: 12px;"
+        "}"
+        "window.launcher flowboxchild { all: unset; display: block; }"
         "window.launcher .launcher-grid-item {"
-        "  border-radius: 10px;"
-        "  padding: 8px 4px;"
+        "  all: unset;"
+        "  display: block;"
+        "  border-radius: 12px;"
+        "  padding: 12px 8px 10px 8px;"
+        "  cursor: default;"
+        "  transition: background-color 100ms ease;"
+        "  min-width: 80px;"
+        "}"
+        "window.launcher .launcher-grid-item:hover {"
+        "  background-color: alpha(@theme_fg_color, 0.08);"
+        "}"
+        "window.launcher .launcher-grid-item:active {"
+        "  background-color: alpha(@theme_selected_bg_color, 0.20);"
         "}"
         "window.launcher .launcher-grid-label {"
         "  font-size: 11px;"
         "  color: @theme_fg_color;"
+        "  margin-top: 8px;"
+        "  line-height: 1.35;"
         "}"
         ;
 
