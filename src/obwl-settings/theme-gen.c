@@ -148,8 +148,10 @@ void generate_labwc_theme(void) {
 
     fputs("# auto-generated - matches GTK theme\n\n", f);
     fprintf(f, "border.width: 1\n"
-               "window.titlebar.padding.width:  6\n"
-               "window.titlebar.padding.height: 4\n"
+               // padding.width=12: buttons breathe 12px from window edge
+               // padding.height=8: button(20) + 16 vert padding = 36px effective height
+               "window.titlebar.padding.width:  12\n"
+               "window.titlebar.padding.height: 8\n"
                "window.active.border.color:   %s\n"
                "window.inactive.border.color: %s\n\n", s_bord, s_bord);
     fprintf(f, "window.active.title.bg:         Solid\n"
@@ -161,16 +163,19 @@ void generate_labwc_theme(void) {
                "window.label.text.justify: center\n\n", s_fg, s_bord);
     fprintf(f, "window.button.width:  20\n"
                "window.button.height: 20\n"
-               "window.button.spacing: 6\n"
+               // spacing=9: odd number prevents optical merging into a cluster
+               "window.button.spacing: 9\n"
                "window.button.hover.bg.color: %s\n"
                "window.button.hover.bg.corner-radius: 5\n"
                "window.active.button.unpressed.image.color:   %s\n"
                "window.inactive.button.unpressed.image.color: %s\n\n",
                s_btn_hover, s_fg, s_bord);
-    fprintf(f, "window.active.shadow.size:   36\n"
-               "window.inactive.shadow.size: 16\n"
+    // active shadow: deep enough to visually lift off desktop surface
+    // inactive: barely whispers - primary focus cue is brightness difference
+    fprintf(f, "window.active.shadow.size:   48\n"
+               "window.inactive.shadow.size: 18\n"
                "window.active.shadow.color:   %s\n"
-               "window.inactive.shadow.color: #00000020\n\n", s_shadow);
+               "window.inactive.shadow.color: #00000018\n\n", s_shadow);
     fprintf(f, "menu.border.width: 1\n"
                "menu.border.color: %s\n"
                "menu.items.bg.color:           %s\n"

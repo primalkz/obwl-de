@@ -147,14 +147,13 @@ window.panel .panel-tray-item image {
 .panel-qs-btn { padding: 4px 8px; border-radius: 6px; }
 
 /* ── quick-settings popover ─────────────────────────────────────────── */
+/* popover: only set bg and radius. no border, no box-shadow override.
+ * labwc compositor renders its own shadow frame on popup sub-windows,
+ * so any CSS border stacks on top of that and creates a double frame. */
 popover.background {
     background-color: @theme_base_color;
-    border-radius:    14px;
-    /* single border only — no double-border from nested containers */
-    border:           1px solid @borders;
-    box-shadow:       none;
+    border-radius:    12px;
 }
-/* strip boxed-list container border inside the popover */
 popover.background .boxed-list,
 popover.background listbox.boxed-list {
     border: none;

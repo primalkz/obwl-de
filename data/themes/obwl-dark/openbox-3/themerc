@@ -2,8 +2,8 @@
 # macOS-style traffic light buttons via SVG, clean dark titlebars
 
 border.width: 1
-window.titlebar.padding.width: 6
-window.titlebar.padding.height: 4
+window.titlebar.padding.width: 12
+window.titlebar.padding.height: 8
 
 # window borders - subtle, just a 1px line
 window.active.border.color:   #3a3a3c
@@ -23,7 +23,7 @@ window.label.text.justify: center
 # buttons - macOS traffic light circles, big enough to hit comfortably
 window.button.width:  18
 window.button.height: 18
-window.button.spacing: 6
+window.button.spacing: 9
 
 # circular hover overlay
 window.button.hover.bg.color: transparent
@@ -34,8 +34,8 @@ window.active.button.unpressed.image.color:   #ffffff
 window.inactive.button.unpressed.image.color: #48484a
 
 # drop shadows - visible depth, not too heavy
-window.active.shadow.size:   40
-window.inactive.shadow.size: 20
+window.active.shadow.size:   48
+window.inactive.shadow.size: 18
 window.active.shadow.color:   #00000070
 window.inactive.shadow.color: #00000035
 
