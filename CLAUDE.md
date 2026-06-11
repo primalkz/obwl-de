@@ -169,6 +169,23 @@ configured in `~/.config/obwl/panel.toml` under `[launcher]`:
 
 ---
 
+## design review process
+
+every visual change to any component (panel CSS, launcher, settings UI,
+notifications, OSD, lock screen, menu) must be reviewed using the
+`/frontend-design:frontend-design` skill before committing.
+
+the skill call should:
+1. describe what the component looks like NOW and what problem it has
+2. state the target aesthetic (minimal system UI, not generic AI output)
+3. receive CSS or structural guidance back
+4. apply it — no hardcoded colors, use @theme_* variables only
+
+do NOT skip this step. a component that isn't reviewed by the skill
+tends to look like a default GTK4 app rather than a cohesive DE.
+
+---
+
 ## performance targets
 
 - panel idle RSS: < 20 MB
