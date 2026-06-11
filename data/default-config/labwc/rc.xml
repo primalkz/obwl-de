@@ -8,6 +8,10 @@
     <reuseOutputMode>yes</reuseOutputMode>
   </core>
 
+  <menu>
+    <showIcons>yes</showIcons>
+  </menu>
+
   <theme>
     <name>obwl-dark</name>
     <cornerRadius>8</cornerRadius>
