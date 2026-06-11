@@ -176,25 +176,30 @@ void generate_labwc_theme(void) {
                "window.inactive.shadow.size: 18\n"
                "window.active.shadow.color:   %s\n"
                "window.inactive.shadow.color: #00000018\n\n", s_shadow);
+    /* menu: modern proportions. icons need breathing room on the left.
+     * padding.x=18 leaves room for the icon + gap before label text.
+     * padding.y=8 gives taller rows (easier to target with a mouse).
+     * title.bg matches items.bg so section headers don't look like strips. */
     fprintf(f, "menu.border.width: 1\n"
                "menu.border.color: %s\n"
                "menu.items.bg.color:           %s\n"
                "menu.items.text.color:         %s\n"
                "menu.items.active.bg.color:    %s\n"
                "menu.items.active.text.color:  %s\n"
-               "menu.items.padding.x: 14\n"
-               "menu.items.padding.y: 6\n"
+               "menu.items.padding.x: 18\n"
+               "menu.items.padding.y: 8\n"
                "menu.separator.color: %s\n"
                "menu.separator.width: 1\n"
-               "menu.separator.padding.width:  10\n"
-               "menu.separator.padding.height: 3\n"
+               "menu.separator.padding.width:  14\n"
+               "menu.separator.padding.height: 4\n"
+               // title bg = items bg so separator label doesn't look like a header strip
                "menu.title.bg.color:   %s\n"
                "menu.title.text.color: %s\n"
                "menu.title.text.justify: left\n"
-               "menu.width.min: 200\n"
+               "menu.width.min: 220\n"
                "menu.width.max: 400\n\n",
                s_bord, s_menu_bg, s_fg, s_sel, s_sel_fg,
-               s_bord, is_dark ? s_tb_dim : s_tb, s_bord);
+               s_bord, s_menu_bg, s_bord);
     fprintf(f, "osd.bg.color:     %s\n"
                "osd.border.color: %s\n"
                "osd.border.width: 1\n"

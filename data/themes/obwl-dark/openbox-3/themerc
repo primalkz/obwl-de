@@ -47,16 +47,16 @@ menu.items.text.color:         #e5e5e7
 menu.items.disabled.text.color: #636366
 menu.items.active.bg.color:    #0a84ff
 menu.items.active.text.color:  #ffffff
-menu.items.padding.x: 12
-menu.items.padding.y: 5
+menu.items.padding.x: 18
+menu.items.padding.y: 8
 menu.separator.color: #3a3a3c
 menu.separator.width: 1
-menu.separator.padding.width:  8
-menu.separator.padding.height: 3
-menu.title.bg.color:      #161618
-menu.title.text.color:    #636366
+menu.separator.padding.width:  14
+menu.separator.padding.height: 4
+menu.title.bg.color:      #1c1c1e
+menu.title.text.color:    #48484a
 menu.title.text.justify:  left
-menu.width.min: 140
+menu.width.min: 220
 menu.width.max: 320
 
 # alt-tab / workspace switcher OSD
