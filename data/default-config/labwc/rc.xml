@@ -14,6 +14,10 @@
 
   <theme>
     <name>obwl-dark</name>
+    <!-- icon: which XDG icon theme labwc uses to render menu item icons.
+         must match gtk-icon-theme-name — updated by obwl-settings when user
+         changes the icon theme. defaults to Adwaita if not set. -->
+    <icon>Adwaita</icon>
     <cornerRadius>8</cornerRadius>
     <dropShadows>yes</dropShadows>
     <font place="ActiveWindow">

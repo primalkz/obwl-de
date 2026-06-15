@@ -233,6 +233,25 @@ void generate_labwc_theme(void) {
                 g_string_insert(out, s, cr_new);
             }
         }
+        // also sync <icon> to the current GTK icon theme so menu icons work
+        char *icon_theme_name = NULL;
+        g_object_get(gtk_settings_get_default(),
+            "gtk-icon-theme-name", &icon_theme_name, NULL);
+        if (icon_theme_name) {
+            gchar *icon_start = strstr(out->str, "<icon>");
+            gchar *icon_end   = icon_start ? strstr(icon_start, "</icon>") : NULL;
+            if (icon_start && icon_end) {
+                gsize s = icon_start - out->str;
+                gsize l = (icon_end + strlen("</icon>")) - icon_start;
+                char icon_replacement[256];
+                snprintf(icon_replacement, sizeof(icon_replacement),
+                    "<icon>%s</icon>", icon_theme_name);
+                g_string_erase(out, s, l);
+                g_string_insert(out, s, icon_replacement);
+            }
+            g_free(icon_theme_name);
+        }
+
         g_file_set_contents(rc_path, out->str, -1, NULL);
         g_string_free(out, true);
         g_free(rc);

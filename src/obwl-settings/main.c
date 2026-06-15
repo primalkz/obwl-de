@@ -421,6 +421,33 @@ static void on_icon_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data)
     write_gtk_setting("gtk-icon-theme-name", name);
     // 3. propagate to every other running component
     broadcast_gtk_setting("gtk-icon-theme-name", name);
+
+    /* 4. update labwc <theme><icon> so menu item icons use the same theme.
+     *    labwc uses rc.icon_theme_name (set by <theme><icon>) to look up
+     *    icon= attributes in menu.xml via libsfdo. if not set it inherits
+     *    the window theme name (obwl-dark) which is not an icon theme. */
+    const char *home_dir = getenv("HOME") ?: "/tmp";
+    char rc_path[512];
+    snprintf(rc_path, sizeof(rc_path), "%s/.config/labwc/rc.xml", home_dir);
+    char *rc = NULL;
+    g_file_get_contents(rc_path, &rc, NULL, NULL);
+    if (rc) {
+        GString *out = g_string_new(rc);
+        gchar *icon_start = strstr(out->str, "<icon>");
+        gchar *icon_end   = icon_start ? strstr(icon_start, "</icon>") : NULL;
+        if (icon_start && icon_end) {
+            gsize s = icon_start - out->str;
+            gsize l = (icon_end + strlen("</icon>")) - icon_start;
+            char replacement[256];
+            snprintf(replacement, sizeof(replacement), "<icon>%s</icon>", name);
+            g_string_erase(out, s, l);
+            g_string_insert(out, s, replacement);
+        }
+        g_file_set_contents(rc_path, out->str, -1, NULL);
+        g_string_free(out, true);
+        g_free(rc);
+        g_spawn_command_line_async("labwc -r", NULL);
+    }
 }
 
 static void on_cursor_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
