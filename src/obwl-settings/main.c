@@ -268,8 +268,11 @@ static void on_gtk_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) 
     // 3. propagate to every running component (GtkSettings is per-process)
     broadcast_gtk_setting("gtk-theme-name", actual);
 
-    // 4. regenerate labwc themerc so window decorations also match
-    generate_labwc_theme();
+    /* 4. regenerate labwc themerc after one main loop iteration.
+     *    gtk_style_context_lookup_color reads the theme that was just applied,
+     *    but the style context only reflects the new theme after GTK processes
+     *    the change asynchronously. g_idle_add ensures we run after that. */
+    g_idle_add((GSourceFunc)generate_labwc_theme, NULL);
 }
 
 static void on_csd_toggle(GtkSwitch *sw, GParamSpec *p, gpointer d) {
@@ -741,8 +744,13 @@ static GtkWidget *make_font_btn(const char *gtk_key) {
     g_object_get(s, gtk_key, &font_str, NULL);
 
     GtkFontDialog *dlg = gtk_font_dialog_new();
+    // title makes the dialog window header clearer
+    gtk_font_dialog_set_title(dlg, "Choose Font");
     GtkWidget *btn = gtk_font_dialog_button_new(dlg);
     g_object_unref(dlg);
+    // GTK_FONT_LEVEL_FONT shows family + size but not features
+    gtk_font_dialog_button_set_level(GTK_FONT_DIALOG_BUTTON(btn),
+        GTK_FONT_LEVEL_FONT);
 
     /* defer set_font_desc until after the button has a display context -
      * calling it before realize segfaults inside gtk_font_dialog_get_font_map */
@@ -799,22 +807,27 @@ static GtkWidget *build_fonts_page(void) {
     gtk_box_append(GTK_BOX(page), section_header("Font Families"));
     GtkWidget *fam_group = make_group();
 
+    /* font dialog button: constrain width so it doesn't push the row wider
+     * than the settings window. max-width-chars on the label inside would be
+     * ideal but GtkFontDialogButton doesn't expose its inner label — so we
+     * just set a size request on the button widget itself. */
+    GtkWidget *font_btn = make_font_btn("gtk-font-name");
+    gtk_widget_set_size_request(font_btn, 200, -1);
     group_add(fam_group, srow("Interface Font",
         "Used in menus, labels, and all UI text",
-        make_font_btn("gtk-font-name"), 16));
+        font_btn, 16));
 
-    /* gtk-monospace-font-name was removed in GTK4 - monospace is configured
-     * via fontconfig's 'monospace' alias (see 99-obwl-rendering.conf) */
+    // gtk-monospace-font-name removed in GTK4; use fontconfig instead
     GtkWidget *mono_info = gtk_label_new(
-        "Monospace font is set via fontconfig.\n"
-        "Edit ~/.config/fontconfig/conf.d/99-obwl-rendering.conf");
+        "Set via fontconfig — edit\n"
+        "~/.config/fontconfig/conf.d/99-obwl-rendering.conf");
     gtk_label_set_justify(GTK_LABEL(mono_info), GTK_JUSTIFY_LEFT);
+    gtk_label_set_wrap(GTK_LABEL(mono_info), true);
     gtk_widget_add_css_class(mono_info, "caption");
     gtk_widget_add_css_class(mono_info, "dim-label");
     gtk_widget_set_halign(mono_info, GTK_ALIGN_START);
-    gtk_widget_set_margin_start(mono_info, 16);
-    gtk_widget_set_margin_top(mono_info, 6);
-    group_add(fam_group, srow("Monospace Font", NULL, mono_info, 0));
+    gtk_widget_set_size_request(mono_info, 200, -1);
+    group_add(fam_group, srow("Monospace Font", NULL, mono_info, 16));
 
     gtk_box_append(GTK_BOX(page), fam_group);
 

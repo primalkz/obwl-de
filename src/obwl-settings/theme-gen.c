@@ -49,50 +49,58 @@ static void write_svg(const char *dir, const char *name, const char *svg) {
 static void write_button_svgs(const char *theme_dir, const char *color) {
     char buf[1024];
 
-    // close - thin X, hairline at rest, full weight on hover
+    /* close: contracted X — tighter center (9-15 not 8.5-15.5) means more white space
+     * around the mark, making it feel deliberately placed rather than computed */
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<g stroke='%s' stroke-width='1.7' stroke-linecap='round' fill='none' opacity='0.50'>"
-        "<line x1='8.5' y1='8.5' x2='15.5' y2='15.5'/>"
-        "<line x1='15.5' y1='8.5' x2='8.5' y2='15.5'/>"
+        "<g stroke='%s' stroke-width='1.6' stroke-linecap='round' fill='none' opacity='0.50'>"
+        "<line x1='9' y1='9' x2='15' y2='15'/>"
+        "<line x1='15' y1='9' x2='9' y2='15'/>"
         "</g></svg>", color);
     write_svg(theme_dir, "close.svg", buf);
 
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
         "<g stroke='%s' stroke-width='2' stroke-linecap='round' fill='none' opacity='1'>"
-        "<line x1='8.5' y1='8.5' x2='15.5' y2='15.5'/>"
-        "<line x1='15.5' y1='8.5' x2='8.5' y2='15.5'/>"
+        "<line x1='9' y1='9' x2='15' y2='15'/>"
+        "<line x1='15' y1='9' x2='9' y2='15'/>"
         "</g></svg>", color);
     write_svg(theme_dir, "close_hover-active.svg", buf);
 
-    // maximize - clean square outline, rx=1.5 for modern roundness
+    /* maximize: corner-expand arrows — two opposing L-shapes suggesting "expand outward".
+     * reads as "fullscreen" intent, not "draw a rectangle". the two L-shapes at
+     * opposite corners create visual balance and clear directional meaning. */
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<rect x='7.5' y='7.5' width='9' height='9' rx='1.5'"
-        " stroke='%s' stroke-width='1.7' fill='none' opacity='0.50'/>"
-        "</svg>", color);
+        "<g stroke='%s' stroke-width='1.6' stroke-linecap='round'"
+        " stroke-linejoin='round' fill='none' opacity='0.50'>"
+        "<path d='M12 9.5 L9.5 9.5 L9.5 12'/>"
+        "<path d='M12 14.5 L14.5 14.5 L14.5 12'/>"
+        "</g></svg>", color);
     write_svg(theme_dir, "max.svg", buf);
 
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<rect x='7.5' y='7.5' width='9' height='9' rx='1.5'"
-        " stroke='%s' stroke-width='2' fill='none' opacity='1'/>"
-        "</svg>", color);
+        "<g stroke='%s' stroke-width='2' stroke-linecap='round'"
+        " stroke-linejoin='round' fill='none' opacity='1'>"
+        "<path d='M12 9.5 L9.5 9.5 L9.5 12'/>"
+        "<path d='M12 14.5 L14.5 14.5 L14.5 12'/>"
+        "</g></svg>", color);
     write_svg(theme_dir, "max_hover-active.svg", buf);
 
-    // iconify - 8px dash, perfectly centered
+    /* iconify: calibrated dash — 8.5 to 15.5 is 7px, exactly half the icon width.
+     * centered at y=12. wider than before so it reads as a dash, not a pixel artifact. */
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<line x1='8' y1='12' x2='16' y2='12'"
-        " stroke='%s' stroke-width='1.8' stroke-linecap='round' opacity='0.50'/>"
+        "<line x1='8.5' y1='12' x2='15.5' y2='12'"
+        " stroke='%s' stroke-width='1.7' stroke-linecap='round' opacity='0.50'/>"
         "</svg>", color);
     write_svg(theme_dir, "iconify.svg", buf);
 
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<line x1='8' y1='12' x2='16' y2='12'"
-        " stroke='%s' stroke-width='2.2' stroke-linecap='round' opacity='1'/>"
+        "<line x1='8.5' y1='12' x2='15.5' y2='12'"
+        " stroke='%s' stroke-width='2.1' stroke-linecap='round' opacity='1'/>"
         "</svg>", color);
     write_svg(theme_dir, "iconify_hover-active.svg", buf);
 }
@@ -148,10 +156,10 @@ void generate_labwc_theme(void) {
 
     fputs("# auto-generated - matches GTK theme\n\n", f);
     fprintf(f, "border.width: 1\n"
-               // padding.width=12: buttons breathe 12px from window edge
-               // padding.height=8: button(20) + 16 vert padding = 36px effective height
-               "window.titlebar.padding.width:  12\n"
-               "window.titlebar.padding.height: 8\n"
+               // padding.width=10: 10px from edge to button cluster
+               // padding.height=5: button(16) + 10 vert = 26px — slim like Arc/Linear
+               "window.titlebar.padding.width:  10\n"
+               "window.titlebar.padding.height: 5\n"
                "window.active.border.color:   %s\n"
                "window.inactive.border.color: %s\n\n", s_bord, s_bord);
     fprintf(f, "window.active.title.bg:         Solid\n"
@@ -161,12 +169,12 @@ void generate_labwc_theme(void) {
     fprintf(f, "window.active.label.text.color:   %s\n"
                "window.inactive.label.text.color: %s\n"
                "window.label.text.justify: center\n\n", s_fg, s_bord);
-    fprintf(f, "window.button.width:  20\n"
-               "window.button.height: 20\n"
-               // spacing=9: odd number prevents optical merging into a cluster
-               "window.button.spacing: 9\n"
+    fprintf(f, "window.button.width:  16\n"
+               "window.button.height: 16\n"
+               // spacing=7: still odd, tight enough for slim bar, wide enough to target
+               "window.button.spacing: 7\n"
                "window.button.hover.bg.color: %s\n"
-               "window.button.hover.bg.corner-radius: 5\n"
+               "window.button.hover.bg.corner-radius: 4\n"
                "window.active.button.unpressed.image.color:   %s\n"
                "window.inactive.button.unpressed.image.color: %s\n\n",
                s_btn_hover, s_fg, s_bord);
