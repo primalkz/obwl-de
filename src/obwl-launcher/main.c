@@ -23,6 +23,7 @@ typedef struct {
     GtkWindow      *win;
     GtkWidget      *search_entry;
     GtkWidget      *results_box;  // spotlight: GtkListBox, grid: GtkFlowBox
+    GtkWidget      *scroll;  // scrolled window holding results_box
     GList          *all_apps;
     bool            visible;
     LauncherStyle   style;
@@ -68,6 +69,7 @@ static void on_grid_app_clicked(GtkButton *btn, gpointer data) {
 
 // forward declarations needed by on_toggle_mode
 static void populate_results(const char *query);
+static void rebuild_results_box(void);  // creates the right widget for current style
 
 // mode toggle: persists to panel.toml and rebuilds results live
 static void on_toggle_mode(GtkButton *btn, gpointer data) {
@@ -77,27 +79,31 @@ static void on_toggle_mode(GtkButton *btn, gpointer data) {
     else
         g_state->style = LAUNCHER_STYLE_SPOTLIGHT;
 
-    // persist style to panel.toml - simple sed-style replacement
+    // persist style — replace only the "style = ..." line inside [launcher]
     const char *new_style = g_state->style == LAUNCHER_STYLE_GRID ? "grid" : "spotlight";
     char *contents = NULL;
     g_file_get_contents(config_path("panel.toml"), &contents, NULL, NULL);
     if (contents) {
-        char *pos = strstr(contents, "style");
-        if (pos) {
-            GString *out = g_string_new("");
-            char **lines = g_strsplit(contents, "\n", -1);
-            for (int i = 0; lines[i]; i++) {
-                if (g_str_has_prefix(g_strstrip(lines[i]), "style") &&
-                    strstr(lines[i], "spotlight") || strstr(lines[i], "grid"))
-                    g_string_append_printf(out, "style     = \"%s\"\n", new_style);
-                else
-                    g_string_append_printf(out, "%s\n", lines[i]);
+        GString *out = g_string_new("");
+        char **lines = g_strsplit(contents, "\n", -1);
+        bool in_launcher = false, wrote = false;
+        for (int i = 0; lines[i]; i++) {
+            char *s = g_strstrip(g_strdup(lines[i]));
+            if (strcmp(s, "[launcher]") == 0)       in_launcher = true;
+            else if (s[0] == '[' && s[1] != 0)      in_launcher = false;
+            if (in_launcher && !wrote &&
+                g_str_has_prefix(s, "style") && (s[5] == ' ' || s[5] == '=')) {
+                g_string_append_printf(out, "style     = \"%s\"\n", new_style);
+                wrote = true;
+            } else {
+                g_string_append_printf(out, "%s\n", lines[i]);
             }
-            g_file_set_contents(config_path("panel.toml"), out->str, -1, NULL);
-            g_strfreev(lines);
-            g_string_free(out, true);
+            g_free(s);
         }
+        g_file_set_contents(config_path("panel.toml"), out->str, -1, NULL);
+        g_strfreev(lines);
         g_free(contents);
+        g_string_free(out, true);
     }
 
     // update active class on sibling buttons
@@ -115,7 +121,12 @@ static void on_toggle_mode(GtkButton *btn, gpointer data) {
         ch = gtk_widget_get_next_sibling(ch);
     }
 
+    /* results_box type differs per mode (GtkListBox vs GtkFlowBox) —
+     * must rebuild it rather than reuse, otherwise calling flow_box_remove
+     * on a list_box or vice versa crashes immediately */
+    rebuild_results_box();
     populate_results(gtk_editable_get_text(GTK_EDITABLE(g_state->search_entry)));
+    gtk_widget_grab_focus(g_state->search_entry);
 }
 
 static GtkWidget *make_mode_toggle_bar(void) {
@@ -137,6 +148,31 @@ static GtkWidget *make_mode_toggle_bar(void) {
         gtk_box_append(GTK_BOX(bar), b);
     }
     return bar;
+}
+
+static void rebuild_results_box(void) {
+    bool is_grid = (g_state->style == LAUNCHER_STYLE_GRID);
+
+    if (g_state->results_box)
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(g_state->scroll), NULL);
+
+    if (is_grid) {
+        g_state->results_box = gtk_flow_box_new();
+        gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(g_state->results_box), GTK_SELECTION_NONE);
+        gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(g_state->results_box), true);
+        gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(g_state->results_box), 4);
+        gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(g_state->results_box), 6);
+        gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(g_state->results_box), 8);
+        gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(g_state->results_box), 8);
+    } else {
+        g_state->results_box = gtk_list_box_new();
+        gtk_list_box_set_selection_mode(GTK_LIST_BOX(g_state->results_box), GTK_SELECTION_BROWSE);
+        g_signal_connect(g_state->results_box, "row-activated",
+            G_CALLBACK(on_row_activated), NULL);
+    }
+
+    gtk_widget_set_size_request(g_state->scroll, -1, is_grid ? 480 : 420);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(g_state->scroll), g_state->results_box);
 }
 
 static void populate_spotlight(const char *query) {
@@ -320,7 +356,6 @@ static void build_launcher_window(GtkApplication *app) {
         "  padding: 16px 4px 14px 4px;"
         "  color: @theme_fg_color;"
         "  caret-color: @theme_selected_bg_color;"
-        "  display: block;"
         "}"
         "window.launcher .launcher-search placeholder {"
         "  color: alpha(@theme_fg_color, 0.25);"
@@ -337,7 +372,6 @@ static void build_launcher_window(GtkApplication *app) {
         "  border-radius: 6px;"
         "  padding: 5px 6px;"
         "  color: alpha(@theme_fg_color, 0.40);"
-        "  cursor: default;"
         "  transition: background-color 80ms ease;"
         "}"
         "window.launcher .launcher-mode-btn:hover {"
@@ -356,11 +390,9 @@ static void build_launcher_window(GtkApplication *app) {
         "}"
         "window.launcher listbox > row {"
         "  all: unset;"
-        "  display: block;"
         "  border-radius: 9px;"
         "  padding: 7px 10px;"
         "  margin: 1px 0;"
-        "  cursor: default;"
         "  transition: background-color 70ms ease;"
         "}"
         "window.launcher listbox > row:hover {"
@@ -410,13 +442,11 @@ static void build_launcher_window(GtkApplication *app) {
         "  border: none;"
         "  padding: 14px 14px 16px;"
         "}"
-        "window.launcher flowboxchild { all: unset; display: block; }"
+        "window.launcher flowboxchild { all: unset; }"
         "window.launcher .launcher-grid-item {"
         "  all: unset;"
-        "  display: block;"
         "  border-radius: 12px;"
         "  padding: 12px 8px 10px;"
-        "  cursor: default;"
         "  min-width: 84px;"
         "  transition: background-color 80ms ease;"
         "}"
@@ -512,35 +542,13 @@ static void build_launcher_window(GtkApplication *app) {
     gtk_widget_add_css_class(divider, "launcher-divider");
     gtk_box_append(GTK_BOX(vbox), divider);
 
-    if (is_grid) {
-        // grid mode: GtkFlowBox with icon+label cells
-        g_state->results_box = gtk_flow_box_new();
-        gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(g_state->results_box),
-            GTK_SELECTION_NONE);
-        gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(g_state->results_box), true);
-        gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(g_state->results_box), 4);
-        gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(g_state->results_box), 6);
-        gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(g_state->results_box), 8);
-        gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(g_state->results_box), 8);
-        gtk_widget_set_margin_start(g_state->results_box, 8);
-        gtk_widget_set_margin_end(g_state->results_box, 8);
-        gtk_widget_set_margin_top(g_state->results_box, 8);
-        gtk_widget_set_margin_bottom(g_state->results_box, 8);
-    } else {
-        // spotlight mode: GtkListBox
-        g_state->results_box = gtk_list_box_new();
-        gtk_list_box_set_selection_mode(GTK_LIST_BOX(g_state->results_box),
-            GTK_SELECTION_BROWSE);
-        g_signal_connect(g_state->results_box, "row-activated",
-            G_CALLBACK(on_row_activated), NULL);
-    }
-
-    GtkWidget *scroll = gtk_scrolled_window_new();
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+    // create scroll first so rebuild_results_box can use it
+    g_state->scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(g_state->scroll),
         GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_widget_set_size_request(scroll, -1, is_grid ? 480 : 420);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), g_state->results_box);
-    gtk_box_append(GTK_BOX(vbox), scroll);
+    g_state->results_box = NULL;
+    rebuild_results_box();  // creates the right box type for current style
+    gtk_box_append(GTK_BOX(vbox), g_state->scroll);
 
     gtk_window_set_child(g_state->win, vbox);
 

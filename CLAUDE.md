@@ -169,6 +169,34 @@ configured in `~/.config/obwl/panel.toml` under `[launcher]`:
 
 ---
 
+## mandatory research policy
+
+this is low-level C code touching GTK4 internals, Wayland protocols,
+and labwc compositor behaviour. before ANY change, read the actual docs:
+
+- **GTK4**: https://docs.gtk.org/gtk4/ — especially CSS properties
+  (GTK4 CSS is a SUBSET of web CSS — `display:`, `cursor:`, `position:`
+  and most layout properties DO NOT exist in GTK4 CSS. check before using.)
+- **labwc config**: `man labwc-config`, `man labwc-theme`, `man labwc-menu`,
+  `man labwc-actions` — always read before changing rc.xml or themerc
+- **Wayland protocols**: read the actual .xml in /usr/share/wayland-protocols/
+  before touching ext-idle-notify, ext-session-lock, or layer-shell
+- **GLib/GObject**: https://docs.gtk.org/glib/ — never guess at API
+- **libsfdo**: the library labwc uses for icon/desktop-entry lookup.
+  understand how it resolves icon names before claiming icons "don't work"
+
+how to research before coding:
+1. `man <topic>` for labwc things
+2. WebFetch or WebSearch for GTK4/GLib docs and changelogs
+3. read the labwc source in /tmp/labwc-src/src/ when man pages don't answer
+4. `find /usr/include/gtk-4.0 -name "*.h" | xargs grep <function>` to verify
+   a function actually exists at the right GTK version (4.22.2 here)
+
+**never** write CSS properties that you haven't verified are supported by
+GTK4's CSS engine. GTK4 CSS is documented at docs.gtk.org/gtk4/css-properties.html
+
+---
+
 ## design review process
 
 every visual change to any component (panel CSS, launcher, settings UI,
