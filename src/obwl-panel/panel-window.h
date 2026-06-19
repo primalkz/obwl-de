@@ -13,6 +13,6 @@ void         panel_window_free(PanelWindow *panel);
 void         panel_window_reload(PanelWindow *panel);
 
 /* create all panels defined in panel.toml [[panels]] array.
- * returns a NULL-terminated GPtrArray — caller owns it. */
+ * returns a NULL-terminated GPtrArray - caller owns it. */
 GPtrArray   *panels_create_all(GtkApplication *app);
 void         panels_reload_all(GPtrArray *panels);

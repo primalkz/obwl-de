@@ -45,8 +45,8 @@ menu.border.color:  #3a3a3c
 menu.items.bg.color:           #1c1c1e
 menu.items.text.color:         #e5e5e7
 menu.items.disabled.text.color: #636366
-menu.items.active.bg.color:    #0a84ff
-menu.items.active.text.color:  #ffffff
+menu.items.active.bg.color:    #404040
+menu.items.active.text.color:  #e5e5e7
 menu.items.padding.x: 18
 menu.items.padding.y: 8
 menu.separator.color: #3a3a3c

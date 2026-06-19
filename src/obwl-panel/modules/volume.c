@@ -141,7 +141,7 @@ static GtkWidget *volume_build(GtkOrientation orient, toml_table_t *opts) {
     gtk_box_append(GTK_BOX(row), d->label);
     gtk_menu_button_set_child(GTK_MENU_BUTTON(d->btn), row);
 
-    // ── audio popover ──
+    // audio popover content
     GtkWidget *pop_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     gtk_widget_set_margin_start(pop_box, 14);
     gtk_widget_set_margin_end(pop_box, 14);

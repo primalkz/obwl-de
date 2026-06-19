@@ -33,9 +33,9 @@ static GdkRGBA clamp_rgb(GdkRGBA c) {
 }
 
 /* SVG button design: refined geometric restraint.
- * x: contracted diagonals (9,9)-(15,15) — more surrounding whitespace
+ * x: contracted diagonals (9,9)-(15,15) - more surrounding whitespace
  *    makes it read as a deliberate mark rather than two slashes.
- * max: corner-expand arrows — two opposing L-shapes suggest expansion,
+ * max: corner-expand arrows - two opposing L-shapes suggest expansion,
  *    not a rectangle. consistent with Figma/Linear's expand glyph.
  * min: 7px dash (8.5-15.5), half the icon width, centered at y=12. */
 
@@ -49,7 +49,7 @@ static void write_svg(const char *dir, const char *name, const char *svg) {
 static void write_button_svgs(const char *theme_dir, const char *color) {
     char buf[1024];
 
-    /* close: contracted X — tighter center (9-15 not 8.5-15.5) means more white space
+    /* close: contracted X - tighter center (9-15 not 8.5-15.5) means more white space
      * around the mark, making it feel deliberately placed rather than computed */
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
@@ -67,7 +67,7 @@ static void write_button_svgs(const char *theme_dir, const char *color) {
         "</g></svg>", color);
     write_svg(theme_dir, "close_hover-active.svg", buf);
 
-    /* maximize: corner-expand arrows — two opposing L-shapes suggesting "expand outward".
+    /* maximize: corner-expand arrows - two opposing L-shapes suggesting "expand outward".
      * reads as "fullscreen" intent, not "draw a rectangle". the two L-shapes at
      * opposite corners create visual balance and clear directional meaning. */
     snprintf(buf, sizeof(buf),
@@ -88,7 +88,7 @@ static void write_button_svgs(const char *theme_dir, const char *color) {
         "</g></svg>", color);
     write_svg(theme_dir, "max_hover-active.svg", buf);
 
-    /* iconify: calibrated dash — 8.5 to 15.5 is 7px, exactly half the icon width.
+    /* iconify: calibrated dash - 8.5 to 15.5 is 7px, exactly half the icon width.
      * centered at y=12. wider than before so it reads as a dash, not a pixel artifact. */
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
@@ -157,7 +157,7 @@ void generate_labwc_theme(void) {
     fputs("# auto-generated - matches GTK theme\n\n", f);
     fprintf(f, "border.width: 1\n"
                // padding.width=10: 10px from edge to button cluster
-               // padding.height=5: button(16) + 10 vert = 26px — slim like Arc/Linear
+               // padding.height=5: button(16) + 10 vert = 26px - slim like Arc/Linear
                "window.titlebar.padding.width:  10\n"
                "window.titlebar.padding.height: 5\n"
                "window.active.border.color:   %s\n"
@@ -186,7 +186,7 @@ void generate_labwc_theme(void) {
                "window.inactive.shadow.color: #00000018\n\n", s_shadow);
     /* menu design notes (from screenshot analysis):
      * - separator.padding.width indents the line from both sides so it
-     *   doesn't span full width — keeps it looking like a soft divider
+     *   doesn't span full width - keeps it looking like a soft divider
      * - padding.x=20 gives the icon column room without text crowding
      * - padding.y=9 makes rows comfortable to click
      * - active selection: neutral dark overlay instead of GTK accent color,

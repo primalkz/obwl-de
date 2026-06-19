@@ -79,7 +79,7 @@ static void on_toggle_mode(GtkButton *btn, gpointer data) {
     else
         g_state->style = LAUNCHER_STYLE_SPOTLIGHT;
 
-    // persist style — replace only the "style = ..." line inside [launcher]
+    // persist style - replace only the "style = ..." line inside [launcher]
     const char *new_style = g_state->style == LAUNCHER_STYLE_GRID ? "grid" : "spotlight";
     char *contents = NULL;
     g_file_get_contents(config_path("panel.toml"), &contents, NULL, NULL);
@@ -121,7 +121,7 @@ static void on_toggle_mode(GtkButton *btn, gpointer data) {
         ch = gtk_widget_get_next_sibling(ch);
     }
 
-    /* results_box type differs per mode (GtkListBox vs GtkFlowBox) —
+    /* results_box type differs per mode (GtkListBox vs GtkFlowBox) -
      * must rebuild it rather than reuse, otherwise calling flow_box_remove
      * on a list_box or vice versa crashes immediately */
     rebuild_results_box();
@@ -220,7 +220,7 @@ static void populate_spotlight(const char *query) {
         }
         gtk_box_append(GTK_BOX(row_box), text_box);
 
-        // enter hint — only visible on selected row via CSS opacity
+        // enter hint - only visible on selected row via CSS opacity
         GtkWidget *hint = gtk_label_new("⏎");
         gtk_widget_add_css_class(hint, "launcher-hint");
         gtk_widget_set_valign(hint, GTK_ALIGN_CENTER);
@@ -261,7 +261,7 @@ static void populate_grid(const char *query) {
         gtk_widget_set_halign(col, GTK_ALIGN_CENTER);
         gtk_widget_set_valign(col, GTK_ALIGN_CENTER);
 
-        // icon inside a rounded background box — homescreen feel
+        // icon inside a rounded background box - homescreen feel
         GtkWidget *icon_bg = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_widget_add_css_class(icon_bg, "launcher-grid-icon-bg");
         gtk_widget_set_halign(icon_bg, GTK_ALIGN_CENTER);
@@ -335,7 +335,7 @@ static void on_launcher_focus_change(GtkWindow *win, GParamSpec *p, gpointer dat
 }
 
 static void build_launcher_window(GtkApplication *app) {
-    // launcher CSS — frontend-design reviewed, all @theme_* variables
+    // launcher CSS - frontend-design reviewed, all @theme_* variables
     static const char LAUNCHER_CSS[] =
         "window.launcher {"
         "  background-color: @theme_base_color;"
@@ -424,7 +424,7 @@ static void build_launcher_window(GtkApplication *app) {
         "  opacity: 0.45;"
         "  margin-top: 1px;"
         "}"
-        // enter hint — opacity:0 at rest, 1 on selected row
+        // enter hint - opacity:0 at rest, 1 on selected row
         "window.launcher .launcher-hint {"
         "  font-size: 10px;"
         "  color: @theme_selected_bg_color;"

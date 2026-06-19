@@ -18,7 +18,7 @@
  * all changes apply live via DBus or file writes + labwc -r.
  */
 
-// ── helpers ───────────────────────────────────────────────────────────
+
 
 static void broadcast(const char *scope) {
     ipc_call("org.obwl.Panel",    "/org/obwl/Panel",    "org.obwl.Panel",    "Reload", NULL);
@@ -151,7 +151,7 @@ static void write_gtk_setting(const char *key, const char *value) {
 }
 
 
-// ── settings row helper ────────────────────────────────────────────
+
 static GtkWidget *srow(const char *label_txt, const char *sub_txt,
     GtkWidget *control, int margin)
 {
@@ -242,7 +242,7 @@ static GList *scan_theme_dirs(const char *base, bool cursor_only) {
     return result;
 }
 
-// ── standalone callbacks (no lambdas in C) ────────────────────────
+
 
 // forward declaration - defined below near the other theme callbacks
 static void broadcast_gtk_setting(const char *key, const char *value);
@@ -343,7 +343,7 @@ static void closure_free(gpointer data, GClosure *closure) {
     g_free(data);
 }
 
-// ── Appearance page ────────────────────────────────────────────────
+
 
 static void on_wallpaper_chosen(GObject *src, GAsyncResult *res, gpointer data) {
     (void)data;
@@ -478,7 +478,7 @@ static GtkWidget *build_appearance_page(void) {
     gtk_widget_set_margin_bottom(title, 16);
     gtk_box_append(GTK_BOX(page), title);
 
-    // ── GTK theme ──
+    // gtk theme
     gtk_box_append(GTK_BOX(page), section_header("GTK Theme"));
     GtkWidget *theme_group = make_group();
 
@@ -522,7 +522,7 @@ static GtkWidget *build_appearance_page(void) {
              theme_dd, 16));
     gtk_box_append(GTK_BOX(page), theme_group);
 
-    // ── wallpaper ──
+    // wallpaper
     gtk_box_append(GTK_BOX(page), section_header("Wallpaper"));
     GtkWidget *wp_group = make_group();
 
@@ -549,7 +549,7 @@ static GtkWidget *build_appearance_page(void) {
 
     gtk_box_append(GTK_BOX(page), wp_group);
 
-    // ── icon theme ──
+    // icon theme
     gtk_box_append(GTK_BOX(page), section_header("Icons & Cursor"));
     GtkWidget *ic_group = make_group();
 
@@ -622,7 +622,7 @@ static GtkWidget *build_appearance_page(void) {
 
     gtk_box_append(GTK_BOX(page), ic_group);
 
-    // ── window decorations ──
+    // window decorations
     gtk_box_append(GTK_BOX(page), section_header("Window Decorations"));
     GtkWidget *wd_group = make_group();
 
@@ -666,7 +666,7 @@ static GtkWidget *build_appearance_page(void) {
     return page;
 }
 
-// ── Fonts page ─────────────────────────────────────────────────────
+
 
 static void on_font_changed(GtkFontDialogButton *btn, GParamSpec *p, gpointer data) {
     (void)p;
@@ -803,13 +803,13 @@ static GtkWidget *build_fonts_page(void) {
     gtk_widget_set_margin_bottom(title, 16);
     gtk_box_append(GTK_BOX(page), title);
 
-    // ── font families ──
+    // font families
     gtk_box_append(GTK_BOX(page), section_header("Font Families"));
     GtkWidget *fam_group = make_group();
 
     /* font dialog button: constrain width so it doesn't push the row wider
      * than the settings window. max-width-chars on the label inside would be
-     * ideal but GtkFontDialogButton doesn't expose its inner label — so we
+     * ideal but GtkFontDialogButton doesn't expose its inner label - so we
      * just set a size request on the button widget itself. */
     GtkWidget *font_btn = make_font_btn("gtk-font-name");
     gtk_widget_set_size_request(font_btn, 200, -1);
@@ -819,7 +819,7 @@ static GtkWidget *build_fonts_page(void) {
 
     // gtk-monospace-font-name removed in GTK4; use fontconfig instead
     GtkWidget *mono_info = gtk_label_new(
-        "Set via fontconfig — edit\n"
+        "Set via fontconfig - edit\n"
         "~/.config/fontconfig/conf.d/99-obwl-rendering.conf");
     gtk_label_set_justify(GTK_LABEL(mono_info), GTK_JUSTIFY_LEFT);
     gtk_label_set_wrap(GTK_LABEL(mono_info), true);
@@ -831,7 +831,7 @@ static GtkWidget *build_fonts_page(void) {
 
     gtk_box_append(GTK_BOX(page), fam_group);
 
-    // ── rendering ──
+    // rendering
     gtk_box_append(GTK_BOX(page), section_header("Rendering Quality"));
     GtkWidget *rend_group = make_group();
 
@@ -877,7 +877,7 @@ static GtkWidget *build_fonts_page(void) {
     return page;
 }
 
-// ── Panel page ─────────────────────────────────────────────────────
+
 
 static void on_launcher_style_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
     (void)p; (void)data;
@@ -934,7 +934,7 @@ static GtkWidget *build_panel_page(void) {
         : config_table(cfg, "panel");
     toml_table_t *lcfg = config_table(cfg, "launcher");
 
-    // ── layout ──
+    // layout
     gtk_box_append(GTK_BOX(page), section_header("Layout"));
     GtkWidget *layout_group = make_group();
 
@@ -970,7 +970,7 @@ static GtkWidget *build_panel_page(void) {
 
     gtk_box_append(GTK_BOX(page), layout_group);
 
-    // ── launcher style ──
+    // launcher style
     gtk_box_append(GTK_BOX(page), section_header("App Launcher"));
     GtkWidget *launcher_group = make_group();
 
@@ -985,11 +985,11 @@ static GtkWidget *build_panel_page(void) {
         G_CALLBACK(on_launcher_style_changed), NULL);
 
     group_add(launcher_group, srow("Launcher Style",
-        "Restart session to apply — changes how apps are displayed", launcher_style_dd, 16));
+        "Restart session to apply - changes how apps are displayed", launcher_style_dd, 16));
 
     gtk_box_append(GTK_BOX(page), launcher_group);
 
-    // ── customize panel CSS ──
+    // panel CSS customization
     gtk_box_append(GTK_BOX(page), section_header("Style"));
     GtkWidget *style_group = make_group();
 
@@ -1005,7 +1005,7 @@ static GtkWidget *build_panel_page(void) {
     return page;
 }
 
-// ── Power / Idle page ──────────────────────────────────────────────
+
 
 static GtkWidget *build_power_page(void) {
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -1060,7 +1060,7 @@ static GtkWidget *build_power_page(void) {
     return page;
 }
 
-// ── Desktop page ───────────────────────────────────────────────────
+
 
 static GtkWidget *build_desktop_page(void) {
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -1106,7 +1106,7 @@ static GtkWidget *build_desktop_page(void) {
     return page;
 }
 
-// ── About page ─────────────────────────────────────────────────────
+
 
 static GtkWidget *build_about_page(void) {
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 20);
@@ -1167,7 +1167,7 @@ static GtkWidget *build_about_page(void) {
     return page;
 }
 
-// ── sidebar + navigation ───────────────────────────────────────────
+
 
 typedef struct {
     const char *label;
