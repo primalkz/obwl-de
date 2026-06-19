@@ -30,6 +30,25 @@ this project is written by a human CS grad. every line should read that way.
   that only work in c++ mode.
 - every file compiles cleanly with `-Wall -Wextra -Wno-unused-parameter`.
 
+### CSS formatting
+
+- `property: value;` — one space after colon, no padding/alignment.
+- **never** align colons in a column like this (AI formatting):
+  ```css
+  /* wrong */
+  border:        none;
+  box-shadow:    none;
+  background:    transparent;
+  ```
+- **correct**:
+  ```css
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  ```
+- no decorative comment separators like `/* ── section ─── */`.
+  use `/* section name */` or just write the property without a comment.
+
 ### comments
 
 - only comment things that are genuinely non-obvious.

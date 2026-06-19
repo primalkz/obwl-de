@@ -1,56 +1,35 @@
 /*
- * obwl panel stylesheet  (~/.config/obwl/panel.css)
+ * obwl panel stylesheet (~/.config/obwl/panel.css)
  *
- * STRUCTURAL CSS ONLY — all colors come from your active GTK theme.
- * Change your GTK theme in Settings → Appearance and the panel follows.
+ * structural CSS only — colors from active GTK theme via @theme_* vars.
+ * edit this file to customize; no recompile needed.
  *
- * Override specific colors by uncommenting @define-color at the top:
- *
- *   @define-color panel-bg alpha(@theme_bg_color, 0.92);
- *
- * Available GTK standard colors (every theme defines these):
- *   @theme_bg_color          background
- *   @theme_fg_color          text / icons
- *   @theme_base_color        input / list background
- *   @theme_selected_bg_color accent / selection background
- *   @theme_selected_fg_color text on selection
- *   @borders                 separator lines
- *   @warning_color           yellow
- *   @error_color             red
+ * GTK4 CSS is a strict subset of web CSS.
+ * valid at docs.gtk.org/gtk4/css-properties.html
  */
 
-/* ─────────────────────────────────────────────────────────────────────
-   Spacing baseline: 4px grid
-   Panel height: 30–36px (configured in panel.toml)
-   Button padding: 4px vertical, 8px horizontal for standard, 6px for dense
-   ───────────────────────────────────────────────────────────────────── */
-
-/* ── panel window ───────────────────────────────────────────────────── */
 window.panel {
     background-color: @theme_bg_color;
-    border-bottom:    1px solid @borders;
-    font-size:        13px;
+    border-bottom: 1px solid @borders;
+    font-size: 13px;
 }
-window.panel.bottom { border-bottom: none; border-top:   1px solid @borders; }
-window.panel.left   { border-right:  1px solid @borders; border-bottom: none; }
-window.panel.right  { border-left:   1px solid @borders; border-bottom: none; }
+window.panel.bottom { border-bottom: none; border-top: 1px solid @borders; }
+window.panel.left { border-right: 1px solid @borders; border-bottom: none; }
+window.panel.right { border-left: 1px solid @borders; border-bottom: none; }
 
-/* ── section containers ─────────────────────────────────────────────── */
-.panel-box { padding: 0 6px; }
+.panel-box { padding: 0 4px; }
 
-/* ── all buttons in panel: remove every adwaita default, then restyle ──
- * menubutton > button targets the inner GtkButton that adwaita adds a
- * visible border to even when the outer widget has .flat applied. */
+/* adwaita styles 'menubutton > button' with its own border that .flat doesn't reach.
+ * all: unset removes it so we get one consistent look across all panel buttons. */
 window.panel button.flat,
 window.panel menubutton > button {
-    all:           unset;
-    min-height:    0;
-    min-width:     0;
-    padding:       4px 8px;
+    all: unset;
+    min-height: 0;
+    min-width: 0;
+    padding: 4px 8px;
     border-radius: 6px;
-    cursor:        default;
-    color:         @theme_fg_color;
-    transition:    background-color 100ms ease;
+    color: @theme_fg_color;
+    transition: background-color 100ms ease;
 }
 window.panel button.flat:hover,
 window.panel menubutton > button:hover {
@@ -64,113 +43,100 @@ window.panel menubutton > button image {
     color: @theme_fg_color;
 }
 
-/* ── clock ──────────────────────────────────────────────────────────── */
 .panel-clock {
-    font-size:      13px;
-    font-weight:    600;
-    letter-spacing: 0.3px;
-    padding:        0 12px;
-}
-
-/* ── active app name (mac-style) ────────────────────────────────────── */
-.panel-active-app {
-    font-size:   13px;
+    font-size: 13px;
     font-weight: 600;
-    padding:     0 4px;
+    letter-spacing: 0.3px;
+    padding: 0 12px;
 }
 
-/* ── workspace buttons ──────────────────────────────────────────────── */
+.panel-active-app {
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0 4px;
+}
+
 .panel-workspaces { padding: 0 4px; }
 
 .panel-workspace-button {
-    all:           unset;
-    min-height:    0;
-    min-width:     20px;
-    padding:       3px 10px;
-    font-size:     12px;
-    font-weight:   500;
+    all: unset;
+    min-height: 0;
+    min-width: 20px;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 500;
     border-radius: 5px;
-    opacity:       0.45;
-    cursor:        default;
-    transition:    all 100ms ease;
+    opacity: 0.45;
+    transition: all 100ms ease;
 }
-.panel-workspace-button:hover  { opacity: 0.75; background-color: alpha(@theme_fg_color, 0.08); }
+.panel-workspace-button:hover { opacity: 0.75; background-color: alpha(@theme_fg_color, 0.08); }
 .panel-workspace-button.active {
     background-color: alpha(@theme_selected_bg_color, 0.25);
-    color:            @theme_fg_color;
-    font-weight:      700;
-    opacity:          1;
+    color: @theme_fg_color;
+    font-weight: 700;
+    opacity: 1;
 }
 
-/* ── window list ────────────────────────────────────────────────────── */
 .panel-window-list { padding: 0 2px; }
 
 .panel-window-button {
-    all:           unset;
-    min-height:    0;
-    padding:       3px 10px;
-    font-size:     12px;
+    all: unset;
+    min-height: 0;
+    padding: 3px 10px;
+    font-size: 12px;
     border-radius: 6px;
-    max-width:     180px;
-    opacity:       0.55;
-    cursor:        default;
-    transition:    opacity 100ms ease, background-color 100ms ease;
+    max-width: 180px;
+    opacity: 0.55;
+    transition: opacity 100ms ease, background-color 100ms ease;
 }
 .panel-window-button label { color: inherit; font-size: inherit; }
-.panel-window-button:hover  {
-    opacity:          0.90;
-    background-color: alpha(@theme_fg_color, 0.08);
-}
+.panel-window-button:hover { opacity: 0.90; background-color: alpha(@theme_fg_color, 0.08); }
 .panel-window-button.active {
     background-color: alpha(@theme_selected_bg_color, 0.18);
-    color:            @theme_fg_color;
-    font-weight:      600;
-    opacity:          1;
+    color: @theme_fg_color;
+    font-weight: 600;
+    opacity: 1;
 }
 
-/* ── status modules: battery, volume, network ───────────────────────── */
 .panel-battery,
 .panel-volume,
 .panel-network {
     border-radius: 6px;
-    padding:       3px 8px;
+    padding: 3px 8px;
 }
 .panel-battery label,
-.panel-volume  label,
+.panel-volume label,
 .panel-network label {
     font-size: 12px;
-    opacity:   0.80;
+    opacity: 0.80;
 }
 
-/* battery warnings use theme semantic colors */
-.battery-warning  image { color: @warning_color; }
-.battery-critical image { color: @error_color;   }
+.battery-warning image { color: @warning_color; }
+.battery-critical image { color: @error_color; }
 
-/* ── system tray ────────────────────────────────────────────────────── */
 .panel-tray { padding: 0 2px; }
+.panel-tray-item { border-radius: 6px; padding: 3px 6px; }
 
-.panel-tray-item {
-    border-radius: 6px;
-    padding:       3px 6px;
-}
-
-/* force tray icon color — without this, symbolic icons can be invisible
- * on light themes when they inherit white from a parent context */
+/* tray icons can inherit wrong color from adwaita context */
 window.panel .panel-tray-item image {
-    color:            @theme_fg_color;
-    -gtk-icon-style:  symbolic;
+    color: @theme_fg_color;
+    -gtk-icon-style: symbolic;
 }
 
-/* ── quick-settings button ──────────────────────────────────────────── */
 .panel-qs-btn { padding: 4px 8px; border-radius: 6px; }
 
-/* ── quick-settings popover ─────────────────────────────────────────── */
-/* popover: only set bg and radius. no border, no box-shadow override.
- * labwc compositor renders its own shadow frame on popup sub-windows,
- * so any CSS border stacks on top of that and creates a double frame. */
+/* popover double-border fix.
+ * GtkMenuButton popovers are xdg_popup surfaces — labwc does NOT apply
+ * themerc shadows to them (only to xdg_toplevel). the visible double border
+ * is CSS-only: Pop-dark / Adwaita at THEME priority (200) sets both
+ * 'border: 1px solid' and 'box-shadow' on popover.background. our rules at
+ * APPLICATION priority (600) must explicitly override both properties. */
 popover.background {
     background-color: @theme_base_color;
-    border-radius:    12px;
+    border-radius: 12px;
+    border: none;
+    box-shadow: 0 4px 20px alpha(@theme_fg_color, 0.14), 0 1px 4px alpha(@theme_fg_color, 0.08);
+    outline: none;
 }
 popover.background .boxed-list,
 popover.background listbox.boxed-list {
@@ -181,50 +147,46 @@ popover.background listbox.boxed-list {
 }
 popover.background > contents { padding: 10px; }
 
-/* tile buttons */
 .qs-tile {
-    all:              unset;
+    all: unset;
     background-color: alpha(@theme_fg_color, 0.07);
-    border-radius:    10px;
-    padding:          10px 14px;
-    color:            @theme_fg_color;
-    cursor:           default;
-    display:          block;
-    transition:       background-color 120ms ease;
+    border-radius: 10px;
+    padding: 10px 14px;
+    color: @theme_fg_color;
+    transition: background-color 120ms ease;
 }
-.qs-tile:hover  { background-color: alpha(@theme_fg_color, 0.13); }
+.qs-tile:hover { background-color: alpha(@theme_fg_color, 0.13); }
 .qs-tile.active {
     background-color: @theme_selected_bg_color;
-    color:            @theme_selected_fg_color;
+    color: @theme_selected_fg_color;
 }
 .qs-tile-label { font-size: 12px; font-weight: 600; color: inherit; }
-.qs-tile-sub   { font-size: 11px; color: inherit; opacity: 0.60; margin-top: 1px; }
+.qs-tile-sub { font-size: 11px; color: inherit; opacity: 0.60; margin-top: 1px; }
 .qs-tile.active .qs-tile-sub { opacity: 0.85; }
 .qs-tile image { color: inherit; }
 
-/* sliders */
-.qs-slider-row  { padding: 6px 0; }
+.qs-slider-row { padding: 6px 0; }
 .qs-slider-label {
-    font-size:      10px;
-    font-weight:    700;
+    font-size: 10px;
+    font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.8px;
-    opacity:        0.45;
+    opacity: 0.45;
 }
 popover scale trough {
     background-color: alpha(@theme_fg_color, 0.14);
-    min-height:       4px;
-    border-radius:    2px;
+    min-height: 4px;
+    border-radius: 2px;
 }
 popover scale highlight {
     background-color: @theme_selected_bg_color;
-    border-radius:    2px;
+    border-radius: 2px;
 }
 popover scale slider {
-    all:              unset;
+    all: unset;
     background-color: @theme_fg_color;
-    border-radius:    50%;
-    min-width:        14px;
-    min-height:       14px;
-    margin:           -5px 0;
+    border-radius: 50%;
+    min-width: 14px;
+    min-height: 14px;
+    margin: -5px 0;
 }

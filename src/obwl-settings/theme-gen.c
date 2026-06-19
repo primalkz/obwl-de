@@ -32,12 +32,12 @@ static GdkRGBA clamp_rgb(GdkRGBA c) {
                      CLAMP(c.blue,0,1), 1};
 }
 
-/* ── SVG button generation ──────────────────────────────────────────── *
- * Design: refined geometric restraint.                                  *
- * Icons float as pure intention - hairline strokes, zero ornamentation. *
- * X: diagonals balanced to center point.                                *
- * Max: rx="1.5" rounded square - contemporary without being soft.       *
- * Min: 8px dash, optically centered on 24px canvas.                    */
+/* SVG button design: refined geometric restraint.
+ * x: contracted diagonals (9,9)-(15,15) — more surrounding whitespace
+ *    makes it read as a deliberate mark rather than two slashes.
+ * max: corner-expand arrows — two opposing L-shapes suggest expansion,
+ *    not a rectangle. consistent with Figma/Linear's expand glyph.
+ * min: 7px dash (8.5-15.5), half the icon width, centered at y=12. */
 
 static void write_svg(const char *dir, const char *name, const char *svg) {
     char path[600];
@@ -184,29 +184,38 @@ void generate_labwc_theme(void) {
                "window.inactive.shadow.size: 18\n"
                "window.active.shadow.color:   %s\n"
                "window.inactive.shadow.color: #00000018\n\n", s_shadow);
-    /* menu: modern proportions. icons need breathing room on the left.
-     * padding.x=18 leaves room for the icon + gap before label text.
-     * padding.y=8 gives taller rows (easier to target with a mouse).
-     * title.bg matches items.bg so section headers don't look like strips. */
+    /* menu design notes (from screenshot analysis):
+     * - separator.padding.width indents the line from both sides so it
+     *   doesn't span full width — keeps it looking like a soft divider
+     * - padding.x=20 gives the icon column room without text crowding
+     * - padding.y=9 makes rows comfortable to click
+     * - active selection: neutral dark overlay instead of GTK accent color,
+     *   so the menu doesn't depend on the theme's accent hue */
+    char s_sel_neutral[10];
+    snprintf(s_sel_neutral, sizeof(s_sel_neutral), "%s",
+        is_dark ? "#404040" : "#e0e0e0");  // neutral selection, theme-independent
+    char s_sel_neutral_fg[8];
+    snprintf(s_sel_neutral_fg, sizeof(s_sel_neutral_fg), "%s", s_fg);
+
     fprintf(f, "menu.border.width: 1\n"
                "menu.border.color: %s\n"
                "menu.items.bg.color:           %s\n"
                "menu.items.text.color:         %s\n"
                "menu.items.active.bg.color:    %s\n"
                "menu.items.active.text.color:  %s\n"
-               "menu.items.padding.x: 18\n"
-               "menu.items.padding.y: 8\n"
+               "menu.items.padding.x: 20\n"
+               "menu.items.padding.y: 9\n"
                "menu.separator.color: %s\n"
                "menu.separator.width: 1\n"
-               "menu.separator.padding.width:  14\n"
-               "menu.separator.padding.height: 4\n"
-               // title bg = items bg so separator label doesn't look like a header strip
+               "menu.separator.padding.width:  20\n"
+               "menu.separator.padding.height: 5\n"
                "menu.title.bg.color:   %s\n"
                "menu.title.text.color: %s\n"
                "menu.title.text.justify: left\n"
-               "menu.width.min: 220\n"
+               "menu.width.min: 230\n"
                "menu.width.max: 400\n\n",
-               s_bord, s_menu_bg, s_fg, s_sel, s_sel_fg,
+               s_bord, s_menu_bg, s_fg,
+               s_sel_neutral, s_sel_neutral_fg,
                s_bord, s_menu_bg, s_bord);
     fprintf(f, "osd.bg.color:     %s\n"
                "osd.border.color: %s\n"
