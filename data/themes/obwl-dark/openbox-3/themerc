@@ -21,9 +21,9 @@ window.inactive.label.text.color: #48484a
 window.label.text.justify: center
 
 # buttons - macOS traffic light circles, big enough to hit comfortably
-window.button.width:  16
-window.button.height: 16
-window.button.spacing: 7
+window.button.width:  20
+window.button.height: 20
+window.button.spacing: 6
 
 # circular hover overlay
 window.button.hover.bg.color: transparent
@@ -40,7 +40,7 @@ window.active.shadow.color:   #00000070
 window.inactive.shadow.color: #00000035
 
 # right-click menu
-menu.border.width:  1
+menu.border.width:  0
 menu.border.color:  #3a3a3c
 menu.items.bg.color:           #1c1c1e
 menu.items.text.color:         #e5e5e7

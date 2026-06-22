@@ -32,12 +32,16 @@ static GdkRGBA clamp_rgb(GdkRGBA c) {
                      CLAMP(c.blue,0,1), 1};
 }
 
-/* SVG button design: refined geometric restraint.
- * x: contracted diagonals (9,9)-(15,15) - more surrounding whitespace
- *    makes it read as a deliberate mark rather than two slashes.
- * max: corner-expand arrows - two opposing L-shapes suggest expansion,
- *    not a rectangle. consistent with Figma/Linear's expand glyph.
- * min: 7px dash (8.5-15.5), half the icon width, centered at y=12. */
+/* from labwc-theme(5): window.button.hover.bg.color is IGNORED when a hover
+ * SVG file exists (close_hover-active.svg etc.). the hover background must
+ * therefore live inside the SVG itself.
+ * we embed a rounded-rect fill using BTNCOLOR + fill-opacity so the hover
+ * bg remains theme-adaptive without any hardcoded colors.
+ *
+ * button size: 20x20. SVG viewBox 24x24, so render scale = 0.833.
+ * stroke-width 1.9 in viewBox -> 1.58px rendered = clearly visible.
+ * stroke-width 2.4 in hover -> 2.0px rendered = solid, legible at any DPI.
+ * opacity 0.65 at rest (was 0.50 - too faint at 20px render size). */
 
 static void write_svg(const char *dir, const char *name, const char *svg) {
     char path[600];
@@ -47,61 +51,64 @@ static void write_svg(const char *dir, const char *name, const char *svg) {
 }
 
 static void write_button_svgs(const char *theme_dir, const char *color) {
-    char buf[1024];
+    char buf[1536];
 
-    /* close: contracted X - tighter center (9-15 not 8.5-15.5) means more white space
-     * around the mark, making it feel deliberately placed rather than computed */
+    // close: X spanning (8,8)-(16,16) = 8 viewBox units = 6.67px at 20px render
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<g stroke='%s' stroke-width='1.6' stroke-linecap='round' fill='none' opacity='0.50'>"
-        "<line x1='9' y1='9' x2='15' y2='15'/>"
-        "<line x1='15' y1='9' x2='9' y2='15'/>"
+        "<g stroke='%s' stroke-width='1.9' stroke-linecap='round' fill='none' opacity='0.65'>"
+        "<line x1='8' y1='8' x2='16' y2='16'/>"
+        "<line x1='16' y1='8' x2='8' y2='16'/>"
         "</g></svg>", color);
     write_svg(theme_dir, "close.svg", buf);
 
+    // hover: rounded rect bg (14%% of BTNCOLOR) + full-weight X
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<g stroke='%s' stroke-width='2' stroke-linecap='round' fill='none' opacity='1'>"
-        "<line x1='9' y1='9' x2='15' y2='15'/>"
-        "<line x1='15' y1='9' x2='9' y2='15'/>"
-        "</g></svg>", color);
+        "<rect x='1' y='1' width='22' height='22' rx='5'"
+        " fill='%s' fill-opacity='0.14'/>"
+        "<g stroke='%s' stroke-width='2.4' stroke-linecap='round' fill='none'>"
+        "<line x1='8' y1='8' x2='16' y2='16'/>"
+        "<line x1='16' y1='8' x2='8' y2='16'/>"
+        "</g></svg>", color, color);
     write_svg(theme_dir, "close_hover-active.svg", buf);
 
-    /* maximize: corner-expand arrows - two opposing L-shapes suggesting "expand outward".
-     * reads as "fullscreen" intent, not "draw a rectangle". the two L-shapes at
-     * opposite corners create visual balance and clear directional meaning. */
+    // maximize: two opposing L-shapes = "expand outward" gesture
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<g stroke='%s' stroke-width='1.6' stroke-linecap='round'"
-        " stroke-linejoin='round' fill='none' opacity='0.50'>"
-        "<path d='M12 9.5 L9.5 9.5 L9.5 12'/>"
-        "<path d='M12 14.5 L14.5 14.5 L14.5 12'/>"
+        "<g stroke='%s' stroke-width='1.9' stroke-linecap='round'"
+        " stroke-linejoin='round' fill='none' opacity='0.65'>"
+        "<path d='M11.5 9 L9 9 L9 11.5'/>"
+        "<path d='M12.5 15 L15 15 L15 12.5'/>"
         "</g></svg>", color);
     write_svg(theme_dir, "max.svg", buf);
 
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<g stroke='%s' stroke-width='2' stroke-linecap='round'"
-        " stroke-linejoin='round' fill='none' opacity='1'>"
-        "<path d='M12 9.5 L9.5 9.5 L9.5 12'/>"
-        "<path d='M12 14.5 L14.5 14.5 L14.5 12'/>"
-        "</g></svg>", color);
+        "<rect x='1' y='1' width='22' height='22' rx='5'"
+        " fill='%s' fill-opacity='0.14'/>"
+        "<g stroke='%s' stroke-width='2.4' stroke-linecap='round'"
+        " stroke-linejoin='round' fill='none'>"
+        "<path d='M11.5 9 L9 9 L9 11.5'/>"
+        "<path d='M12.5 15 L15 15 L15 12.5'/>"
+        "</g></svg>", color, color);
     write_svg(theme_dir, "max_hover-active.svg", buf);
 
-    /* iconify: calibrated dash - 8.5 to 15.5 is 7px, exactly half the icon width.
-     * centered at y=12. wider than before so it reads as a dash, not a pixel artifact. */
+    // iconify: 8px dash centered at y=12
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<line x1='8.5' y1='12' x2='15.5' y2='12'"
-        " stroke='%s' stroke-width='1.7' stroke-linecap='round' opacity='0.50'/>"
+        "<line x1='8' y1='12' x2='16' y2='12'"
+        " stroke='%s' stroke-width='2' stroke-linecap='round' opacity='0.65'/>"
         "</svg>", color);
     write_svg(theme_dir, "iconify.svg", buf);
 
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<line x1='8.5' y1='12' x2='15.5' y2='12'"
-        " stroke='%s' stroke-width='2.1' stroke-linecap='round' opacity='1'/>"
-        "</svg>", color);
+        "<rect x='1' y='1' width='22' height='22' rx='5'"
+        " fill='%s' fill-opacity='0.14'/>"
+        "<line x1='8' y1='12' x2='16' y2='12'"
+        " stroke='%s' stroke-width='2.4' stroke-linecap='round'/>"
+        "</svg>", color, color);
     write_svg(theme_dir, "iconify_hover-active.svg", buf);
 }
 
@@ -169,12 +176,13 @@ void generate_labwc_theme(void) {
     fprintf(f, "window.active.label.text.color:   %s\n"
                "window.inactive.label.text.color: %s\n"
                "window.label.text.justify: center\n\n", s_fg, s_bord);
-    fprintf(f, "window.button.width:  16\n"
-               "window.button.height: 16\n"
-               // spacing=7: still odd, tight enough for slim bar, wide enough to target
-               "window.button.spacing: 7\n"
-               "window.button.hover.bg.color: %s\n"
-               "window.button.hover.bg.corner-radius: 4\n"
+    /* 20x20: scale factor 0.833 from 24 viewBox gives ~1.6px strokes rendered.
+     * hover bg in themerc is ignored when SVG hover files exist (man labwc-theme). */
+    fprintf(f, "window.button.width:  20\n"
+               "window.button.height: 20\n"
+               "window.button.spacing: 6\n"
+               "window.button.hover.bg.color: transparent\n"
+               "window.button.hover.bg.corner-radius: 0\n"
                "window.active.button.unpressed.image.color:   %s\n"
                "window.inactive.button.unpressed.image.color: %s\n\n",
                s_btn_hover, s_fg, s_bord);
@@ -197,7 +205,9 @@ void generate_labwc_theme(void) {
     char s_sel_neutral_fg[8];
     snprintf(s_sel_neutral_fg, sizeof(s_sel_neutral_fg), "%s", s_fg);
 
-    fprintf(f, "menu.border.width: 1\n"
+    /* border.width=0: the shadow alone provides visual separation.
+     * a 1px border on a sharp rectangular menu looks harsh. */
+    fprintf(f, "menu.border.width: 0\n"
                "menu.border.color: %s\n"
                "menu.items.bg.color:           %s\n"
                "menu.items.text.color:         %s\n"
