@@ -164,11 +164,16 @@ static void rebuild_results_box(void) {
         gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(g_state->results_box), 6);
         gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(g_state->results_box), 8);
         gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(g_state->results_box), 8);
+        /* without valign=START the flowbox centers items vertically inside
+         * the fixed-height scroll window when there are few results */
+        gtk_widget_set_valign(g_state->results_box, GTK_ALIGN_START);
+        gtk_widget_set_halign(g_state->results_box, GTK_ALIGN_FILL);
     } else {
         g_state->results_box = gtk_list_box_new();
         gtk_list_box_set_selection_mode(GTK_LIST_BOX(g_state->results_box), GTK_SELECTION_BROWSE);
         g_signal_connect(g_state->results_box, "row-activated",
             G_CALLBACK(on_row_activated), NULL);
+        gtk_widget_set_valign(g_state->results_box, GTK_ALIGN_START);
     }
 
     gtk_widget_set_size_request(g_state->scroll, -1, is_grid ? 480 : 420);
@@ -353,7 +358,9 @@ static void build_launcher_window(GtkApplication *app) {
         "  all: unset;"
         "  font-size: 20px;"
         "  font-weight: 400;"
-        "  padding: 16px 4px 14px 4px;"
+        /* left: 10px gives space after the search icon. GtkSearchEntry's
+         * internal icon is ~18px wide; 10px left push separates it from text */
+        "  padding: 16px 4px 14px 10px;"
         "  color: @theme_fg_color;"
         "  caret-color: @theme_selected_bg_color;"
         "}"
@@ -391,8 +398,8 @@ static void build_launcher_window(GtkApplication *app) {
         "window.launcher listbox > row {"
         "  all: unset;"
         "  border-radius: 9px;"
-        "  padding: 7px 10px;"
-        "  margin: 1px 0;"
+        "  padding: 10px 12px;"
+        "  margin: 3px 0;"
         "  transition: background-color 70ms ease;"
         "}"
         "window.launcher listbox > row:hover {"
