@@ -73,6 +73,7 @@ if dep_layer_shell.found()
   subdir('src/obwl-idle')
   subdir('src/obwl-lock')
   subdir('src/obwl-polkit')
+  subdir('src/obwl-control')
 endif
 
 # install data files

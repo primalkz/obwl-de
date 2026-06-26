@@ -111,6 +111,12 @@ int main(int argc, char *argv[]) {
             .respawn = true,
         },
         {
+            // control center - wifi/bt/audio overlay, toggle via DBus
+            .name    = "control",
+            .argv    = {"obwl-control", NULL},
+            .respawn = true,
+        },
+        {
             .name    = "notify",
             .argv    = {"obwl-notify", NULL},
             .respawn = true,
