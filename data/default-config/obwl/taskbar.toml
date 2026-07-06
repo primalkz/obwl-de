@@ -1,0 +1,10 @@
+# taskbar pinned apps
+# these always show on the panel even when not running.
+# use app_id values (matching the window's app_id, usually the .desktop name without .desktop)
+# add "taskbar" to your panel layout end section to enable this module.
+
+pinned = [
+    "firefox",
+    "org.gnome.Nautilus",
+    "foot",
+]

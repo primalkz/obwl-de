@@ -54,6 +54,7 @@ $BUILD/src/obwl-idle:\
 $BUILD/src/obwl-lock:\
 $BUILD/src/obwl-polkit:\
 $BUILD/src/obwl-settings:\
+$BUILD/src/obwl-control:\
 $BUILD/src/obwl-init-config:\
 $BUILD/src/obwl-session-children:\
 $BUILD/src/obwl-session:\
@@ -65,6 +66,7 @@ TMPBIN="$(mktemp -d)"
 trap 'rm -rf "$TMPBIN"' EXIT
 ln -sf "$BUILD/src/obwl-launcher/obwl-launcher" "$TMPBIN/obwl-launchctl"
 ln -sf "$BUILD/src/obwl-osd/obwl-osd"           "$TMPBIN/obwl-osd-tool"
+ln -sf "$BUILD/src/obwl-control/obwl-control" "$TMPBIN/obwl-control-toggle"
 BINPATH="$TMPBIN:$BINPATH"
 
 echo "starting nested session  (log -> $LOG)"
