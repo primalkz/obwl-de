@@ -1,0 +1,600 @@
+#include <gtk/gtk.h>
+#include <gtk4-layer-shell/gtk4-layer-shell.h>
+#include <gio/gio.h>
+#include <gio/gdesktopappinfo.h>
+#include <glib-unix.h>
+#include <math.h>
+#include <string.h>
+#include "../common/config.h"
+#include "desktop-menu.h"
+
+// obwl-desktop: desktop icons on the BOTTOM layer above the wallpaper
+
+#define ICON_SIZE     52
+#define CELL_WIDTH   100
+#define CELL_HEIGHT   88
+
+static const char DESKTOP_CSS_STATIC[] =
+    "window.obwl-desktop { background: transparent; }"
+    ".desktop-icon {"
+    "  border-radius: 8px;"
+    "  padding: 8px 6px 6px 6px;"
+    "  min-width: 80px;"
+    "}"
+    ".desktop-icon:focus { outline: none; }"
+    ".desktop-icon:hover {"
+    "  background-color: alpha(@theme_fg_color, 0.12);"
+    "}"
+    ".desktop-icon.selected {"
+    "  background-color: alpha(@theme_selected_bg_color, 0.55);"
+    "}"
+    ".desktop-icon.selected:hover {"
+    "  background-color: alpha(@theme_selected_bg_color, 0.65);"
+    "}"
+    ".desktop-icon label {"
+    "  font-size: 11px;"
+    "  color: white;"
+    // text-shadow so labels stay readable over any wallpaper
+    "  text-shadow: 0 1px 3px rgba(0,0,0,0.90),"
+    "               0 0px 6px rgba(0,0,0,0.60);"
+    "}"
+    "popover.menu modelbutton {"
+    "  border-radius: 7px;"
+    "  padding: 5px 10px;"
+    "  min-height: 28px;"
+    "  color: @theme_fg_color;"
+    "  background-color: transparent;"
+    "  transition: background-color 150ms cubic-bezier(0, 0, 0.2, 1);"
+    "}"
+    "popover.menu modelbutton label {"
+    "  color: @theme_fg_color;"
+    "  font-size: 13px;"
+    "  font-weight: 500;"
+    "}"
+    "popover.menu modelbutton:hover, popover.menu modelbutton:focus {"
+    "  background-color: alpha(@theme_fg_color, 0.12);"
+    "  color: @theme_fg_color;"
+    "  outline: none;"
+    "}"
+    "popover.menu separator {"
+    "  margin: 3px 6px;"
+    "  background-color: alpha(@theme_fg_color, 0.10);"
+    "  min-height: 1px;"
+    "}"
+    "popover.menu image {"
+    "  margin-right: 8px;"
+    "  color: @theme_fg_color;"
+    "  min-width: 16px;"
+    "  min-height: 16px;"
+    "}"
+    ;
+
+static char *build_desktop_css(void) {
+    toml_table_t *cfg = config_load(config_path("desktop.toml"));
+    toml_table_t *menu = config_table(cfg, "menu");
+
+    bool shadow = config_bool(menu, "shadow", true);
+    bool border = config_bool(menu, "border", true);
+    long radius = config_int(menu, "radius", 12);
+
+    const char *border_css = border
+        ? "border: 1px solid alpha(@theme_fg_color, 0.12);"
+        : "border: none;";
+    // fg-based shadows come out white on dark themes
+    const char *shadow_css = shadow
+        ? "box-shadow: 0 8px 28px rgba(0,0,0,0.40), 0 2px 6px rgba(0,0,0,0.24);"
+        : "box-shadow: none;";
+
+    char *css = g_strdup_printf(
+        "%s"
+        "popover.menu > contents {"
+        "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
+        "  border-radius: %ldpx;"
+        "  %s"
+        "  %s"
+        "  padding: 5px;"
+        "  min-width: 180px;"
+        "}",
+        DESKTOP_CSS_STATIC, radius, border_css, shadow_css);
+
+    config_free(cfg);
+    return css;
+}
+
+typedef struct {
+    char      *uri;
+    char      *display_name;
+    GtkWidget *box;
+    bool       selected;
+    bool       is_dir;
+    bool       is_desktop_file;
+} DesktopItem;
+
+static DesktopState *g_desk = NULL;
+
+static void item_free(DesktopItem *item) {
+    g_free(item->uri);
+    g_free(item->display_name);
+    g_free(item);
+}
+
+static void deselect_all(void) {
+    for (GList *l = g_desk->items; l; l = l->next) {
+        DesktopItem *it = l->data;
+        it->selected = false;
+        gtk_widget_remove_css_class(it->box, "selected");
+    }
+}
+
+static void open_item(DesktopItem *item) {
+    GError *err = NULL;
+    if (item->is_desktop_file) {
+        GDesktopAppInfo *info = g_desktop_app_info_new_from_filename(
+            g_uri_parse_scheme(item->uri) ? g_filename_from_uri(item->uri, NULL, NULL) : item->uri);
+        if (info) {
+            g_app_info_launch(G_APP_INFO(info), NULL, NULL, &err);
+            g_object_unref(info);
+        }
+    } else {
+        g_app_info_launch_default_for_uri(item->uri, NULL, &err);
+    }
+    if (err) g_error_free(err);
+}
+
+static void show_context_menu(DesktopItem *item, GtkWidget *parent,
+    double x, double y)
+{
+    // GMenu so it picks up the same glass css as the background menu
+    GMenu *menu = g_menu_new();
+    GMenuItem *mi;
+
+    mi = g_menu_item_new("Open", NULL);
+    GIcon *icon_open = g_themed_icon_new("document-open-symbolic");
+    g_menu_item_set_icon(mi, icon_open);
+    g_object_unref(icon_open);
+    g_menu_item_set_action_and_target(mi, "desk.open", "s", item->uri);
+    g_menu_append_item(menu, mi); g_object_unref(mi);
+
+    mi = g_menu_item_new("Copy Path", NULL);
+    GIcon *icon_copy = g_themed_icon_new("edit-copy-symbolic");
+    g_menu_item_set_icon(mi, icon_copy);
+    g_object_unref(icon_copy);
+    g_menu_item_set_action_and_target(mi, "desk.copypath", "s", item->uri);
+    g_menu_append_item(menu, mi); g_object_unref(mi);
+
+    mi = g_menu_item_new("Move to Trash", NULL);
+    GIcon *icon_trash = g_themed_icon_new("user-trash-symbolic");
+    g_menu_item_set_icon(mi, icon_trash);
+    g_object_unref(icon_trash);
+    g_menu_item_set_action_and_target(mi, "desk.trash", "s", item->uri);
+    g_menu_append_item(menu, mi); g_object_unref(mi);
+
+    GtkWidget *pop = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
+    g_object_unref(menu);  // popover holds its own ref
+
+    gtk_popover_set_has_arrow(GTK_POPOVER(pop), false);
+    g_signal_connect(pop, "closed", G_CALLBACK(gtk_widget_unparent), NULL);
+    gtk_widget_set_parent(pop, parent);
+    gtk_popover_set_pointing_to(GTK_POPOVER(pop),
+        &(GdkRectangle){(int)x, (int)y, 1, 1});
+    gtk_popover_popup(GTK_POPOVER(pop));
+    desktop_menu_reveal_icons(pop);
+}
+
+static void on_click(GtkGestureClick *g, int n_press, double x, double y,
+    gpointer data)
+{
+    DesktopItem *item = data;
+    guint btn = gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(g));
+
+    if (btn == GDK_BUTTON_SECONDARY) {
+        GtkWidget *widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(g));
+        deselect_all();
+        item->selected = true;
+        gtk_widget_add_css_class(item->box, "selected");
+        show_context_menu(item, widget, x, y);
+        return;
+    }
+
+    if (btn != GDK_BUTTON_PRIMARY) return;
+
+    if (n_press == 1) {
+        deselect_all();
+        item->selected = true;
+        gtk_widget_add_css_class(item->box, "selected");
+    } else if (n_press == 2) {
+        open_item(item);
+    }
+}
+
+static void on_bg_click(GtkGestureClick *g, int n, double x, double y,
+    gpointer data)
+{
+    (void)g; (void)n; (void)x; (void)y; (void)data;
+    deselect_all();
+}
+
+static void on_bg_secondary_click(GtkGestureClick *g, int n,
+    double x, double y, gpointer data)
+{
+    (void)n; (void)data;
+    deselect_all();
+    desktop_menu_show(g_desk, x, y);
+}
+
+static GtkWidget *make_icon_widget(DesktopItem *item) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_widget_add_css_class(box, "desktop-icon");
+    gtk_widget_set_focusable(box, true);
+    gtk_widget_set_halign(box, GTK_ALIGN_CENTER);
+    item->box = box;
+
+    GFile *f = g_file_new_for_uri(item->uri);
+    GtkWidget *icon_img = NULL;
+
+    // a .desktop file's own icon is the generic gear so go through the entry
+    if (item->is_desktop_file) {
+        char *path = g_file_get_path(f);
+        GDesktopAppInfo *dinfo = path
+            ? g_desktop_app_info_new_from_filename(path) : NULL;
+        if (dinfo) {
+            GIcon *gicon = g_app_info_get_icon(G_APP_INFO(dinfo));
+            if (gicon) {
+                icon_img = gtk_image_new_from_gicon(gicon);
+                gtk_image_set_pixel_size(GTK_IMAGE(icon_img), ICON_SIZE);
+            }
+            g_object_unref(dinfo);
+        }
+        g_free(path);
+    }
+
+    if (!icon_img) {
+        GFileInfo *info = g_file_query_info(f,
+            G_FILE_ATTRIBUTE_STANDARD_ICON,
+            G_FILE_QUERY_INFO_NONE, NULL, NULL);
+        if (info) {
+            GIcon *gicon = g_file_info_get_icon(info);
+            if (gicon) {
+                icon_img = gtk_image_new_from_gicon(gicon);
+                gtk_image_set_pixel_size(GTK_IMAGE(icon_img), ICON_SIZE);
+            }
+            g_object_unref(info);
+        }
+    }
+    if (!icon_img) {
+        icon_img = gtk_image_new_from_icon_name(
+            item->is_dir ? "folder-symbolic" : "text-x-generic-symbolic");
+        gtk_image_set_pixel_size(GTK_IMAGE(icon_img), ICON_SIZE);
+    }
+    gtk_widget_set_halign(icon_img, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(box), icon_img);
+    g_object_unref(f);
+
+    GtkWidget *lbl = gtk_label_new(item->display_name);
+    gtk_label_set_ellipsize(GTK_LABEL(lbl), PANGO_ELLIPSIZE_END);
+    gtk_label_set_max_width_chars(GTK_LABEL(lbl), 12);
+    gtk_label_set_lines(GTK_LABEL(lbl), 2);
+    gtk_label_set_wrap(GTK_LABEL(lbl), true);
+    gtk_label_set_wrap_mode(GTK_LABEL(lbl), PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_justify(GTK_LABEL(lbl), GTK_JUSTIFY_CENTER);
+    gtk_widget_set_halign(lbl, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(box), lbl);
+
+    GtkGesture *click = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 0);
+    g_signal_connect(click, "pressed", G_CALLBACK(on_click), item);
+    gtk_widget_add_controller(box, GTK_EVENT_CONTROLLER(click));
+
+    return box;
+}
+
+static void populate_desktop(void) {
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(g_desk->flow)))
+        gtk_flow_box_remove(GTK_FLOW_BOX(g_desk->flow), child);
+    for (GList *l = g_desk->items; l; l = l->next)
+        item_free(l->data);
+    g_list_free(g_desk->items);
+    g_desk->items = NULL;
+
+    GDir *dir = g_dir_open(g_desk->dir, 0, NULL);
+    if (!dir) return;
+
+    const char *name;
+    while ((name = g_dir_read_name(dir))) {
+        if (name[0] == '.') continue;
+
+        char *path = g_build_filename(g_desk->dir, name, NULL);
+        DesktopItem *item = g_new0(DesktopItem, 1);
+        item->uri = g_filename_to_uri(path, NULL, NULL);
+
+        item->is_desktop_file = g_str_has_suffix(name, ".desktop");
+        item->is_dir = g_file_test(path, G_FILE_TEST_IS_DIR);
+
+        if (item->is_desktop_file) {
+            GDesktopAppInfo *info = g_desktop_app_info_new_from_filename(path);
+            if (info) {
+                item->display_name = g_strdup(g_app_info_get_name(G_APP_INFO(info)));
+                g_object_unref(info);
+            } else {
+                item->display_name = g_path_get_basename(path);
+            }
+        } else {
+            if (!item->is_dir) {
+                char *base = g_path_get_basename(path);
+                char *dot = strrchr(base, '.');
+                if (dot && dot != base) *dot = '\0';
+                item->display_name = base;
+            } else {
+                item->display_name = g_path_get_basename(path);
+            }
+        }
+
+        g_free(path);
+        g_desk->items = g_list_append(g_desk->items, item);
+
+        GtkWidget *widget = make_icon_widget(item);
+        gtk_flow_box_append(GTK_FLOW_BOX(g_desk->flow), widget);
+    }
+    g_dir_close(dir);
+}
+
+static void on_dir_changed(GFileMonitor *monitor, GFile *file, GFile *other,
+    GFileMonitorEvent ev, gpointer data)
+{
+    (void)monitor; (void)file; (void)other; (void)data;
+    if (ev == G_FILE_MONITOR_EVENT_CREATED ||
+        ev == G_FILE_MONITOR_EVENT_DELETED ||
+        ev == G_FILE_MONITOR_EVENT_RENAMED)
+        populate_desktop();
+}
+
+static void select_item_by_index(int idx) {
+    int count = g_list_length(g_desk->items);
+    if (count == 0) return;
+    if (idx < 0) idx = 0;
+    if (idx >= count) idx = count - 1;
+
+    deselect_all();
+    int i = 0;
+    for (GList *l = g_desk->items; l; l = l->next, i++) {
+        DesktopItem *it = l->data;
+        if (i == idx) {
+            it->selected = true;
+            gtk_widget_add_css_class(it->box, "selected");
+            gtk_widget_grab_focus(it->box);
+            break;
+        }
+    }
+}
+
+static gboolean on_key_pressed(GtkEventControllerKey *ctrl, guint keyval,
+    guint keycode, GdkModifierType state, gpointer data)
+{
+    (void)ctrl; (void)keycode; (void)state; (void)data;
+    if (keyval == GDK_KEY_Escape) { deselect_all(); return true; }
+
+    if (keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter) {
+        for (GList *l = g_desk->items; l; l = l->next) {
+            DesktopItem *it = l->data;
+            if (it->selected) { open_item(it); return true; }
+        }
+        return false;
+    }
+
+    if (keyval == GDK_KEY_Menu || (keyval == GDK_KEY_F10 && (state & GDK_SHIFT_MASK))) {
+        for (GList *l = g_desk->items; l; l = l->next) {
+            DesktopItem *it = l->data;
+            if (it->selected && it->box) {
+                show_context_menu(it, it->box, 40, 40);
+                return true;
+            }
+        }
+        desktop_menu_show(g_desk, 200, 200);
+        return true;
+    }
+
+    if (keyval == GDK_KEY_Down || keyval == GDK_KEY_Right ||
+        keyval == GDK_KEY_Up   || keyval == GDK_KEY_Left)
+    {
+        int count = g_list_length(g_desk->items);
+        if (count == 0) return false;
+
+        int current = -1;
+        int i = 0;
+        for (GList *l = g_desk->items; l; l = l->next, i++) {
+            DesktopItem *it = l->data;
+            if (it->selected) { current = i; break; }
+        }
+
+        if (current == -1) {
+            select_item_by_index(0);
+        } else if (keyval == GDK_KEY_Down || keyval == GDK_KEY_Right) {
+            select_item_by_index(current + 1);
+        } else if (keyval == GDK_KEY_Up || keyval == GDK_KEY_Left) {
+            select_item_by_index(current - 1);
+        }
+        return true;
+    }
+
+    return false;
+}
+
+// reload in place so a desktop.toml change doesn't stack new providers
+static void desktop_reload(void) {
+    if (!g_desk || !g_desk->css) return;
+    char *css_str = build_desktop_css();
+    gtk_css_provider_load_from_string(g_desk->css, css_str);
+    g_free(css_str);
+}
+
+static void handle_method(GDBusConnection *conn, const char *sender,
+    const char *path, const char *iface, const char *method,
+    GVariant *params, GDBusMethodInvocation *inv, gpointer data)
+{
+    (void)conn; (void)sender; (void)path; (void)iface; (void)params; (void)data;
+    if (strcmp(method, "Reload") == 0) {
+        desktop_reload();
+        g_dbus_method_invocation_return_value(inv, NULL);
+        return;
+    }
+    g_dbus_method_invocation_return_error(inv,
+        G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD,
+        "unknown method: %s", method);
+}
+
+static const GDBusInterfaceVTable vtable = { .method_call = handle_method };
+
+static const char iface_xml[] =
+    "<node>"
+    "  <interface name='org.obwl.Desktop'>"
+    "    <method name='Reload'/>"
+    "  </interface>"
+    "</node>";
+
+static void on_name_acquired(GDBusConnection *conn, const char *name, gpointer data) {
+    (void)name; (void)data;
+    GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
+    g_dbus_connection_register_object(conn, "/org/obwl/Desktop",
+        node->interfaces[0], &vtable, NULL, NULL, NULL);
+    g_dbus_node_info_unref(node);
+}
+
+static void app_activate(GtkApplication *app, gpointer data) {
+    (void)data;
+    if (g_desk)
+        return;
+    g_desk = g_new0(DesktopState, 1);
+    g_desk->app = app;
+    g_desk->dir = g_build_filename(g_get_home_dir(), "Desktop", NULL);
+
+    g_mkdir_with_parents(g_desk->dir, 0755);
+
+    g_desk->win = GTK_WINDOW(gtk_application_window_new(app));
+    gtk_window_set_decorated(g_desk->win, false);
+    gtk_widget_add_css_class(GTK_WIDGET(g_desk->win), "obwl-desktop");
+
+    gtk_layer_init_for_window(g_desk->win);
+    gtk_layer_set_layer(g_desk->win, GTK_LAYER_SHELL_LAYER_BOTTOM);
+    gtk_layer_set_namespace(g_desk->win, "obwl-desktop");
+    gtk_layer_set_exclusive_zone(g_desk->win, -1);
+    gtk_layer_set_keyboard_mode(g_desk->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
+    gtk_layer_set_anchor(g_desk->win, GTK_LAYER_SHELL_EDGE_TOP,    true);
+    gtk_layer_set_anchor(g_desk->win, GTK_LAYER_SHELL_EDGE_BOTTOM, true);
+    gtk_layer_set_anchor(g_desk->win, GTK_LAYER_SHELL_EDGE_LEFT,   true);
+    gtk_layer_set_anchor(g_desk->win, GTK_LAYER_SHELL_EDGE_RIGHT,  true);
+
+    // pin to the primary monitor so icons don't land on a random screen
+    GListModel *monitors = gdk_display_get_monitors(gdk_display_get_default());
+    GdkMonitor *primary = g_list_model_get_item(monitors, 0);
+    if (primary) {
+        gtk_layer_set_monitor(g_desk->win, primary);
+        g_object_unref(primary);
+    }
+
+    // retained so desktop_reload can update it in place
+    g_desk->css = gtk_css_provider_new();
+    char *css_str = build_desktop_css();
+    gtk_css_provider_load_from_string(g_desk->css, css_str);
+    g_free(css_str);
+    gtk_style_context_add_provider_for_display(
+        gtk_widget_get_display(GTK_WIDGET(g_desk->win)),
+        GTK_STYLE_PROVIDER(g_desk->css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+
+    GtkWidget *scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+        GTK_POLICY_NEVER, GTK_POLICY_NEVER);
+    gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(scroll), false);
+
+    gtk_widget_set_margin_top(scroll, 40);
+    gtk_widget_set_margin_bottom(scroll, 80);
+    gtk_widget_set_margin_start(scroll, 12);
+    gtk_widget_set_margin_end(scroll, 12);
+
+    g_desk->flow = gtk_flow_box_new();
+    gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(g_desk->flow), true);
+    gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(g_desk->flow),
+        GTK_SELECTION_NONE);  // we handle selection manually
+    gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(g_desk->flow), 8);
+    gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(g_desk->flow), 8);
+    gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(g_desk->flow), 1);
+    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(g_desk->flow), 32);
+    gtk_widget_set_valign(g_desk->flow, GTK_ALIGN_START);
+    gtk_widget_set_halign(g_desk->flow, GTK_ALIGN_START);
+
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), g_desk->flow);
+
+    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_hexpand(root, true);
+    gtk_widget_set_vexpand(root, true);
+    gtk_widget_add_css_class(root, "desktop-root");
+    g_desk->root = root;
+
+    gtk_widget_set_hexpand(scroll, true);
+    gtk_widget_set_vexpand(scroll, true);
+    gtk_box_append(GTK_BOX(root), scroll);
+
+    GtkGesture *bg_click = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(bg_click), GDK_BUTTON_PRIMARY);
+    g_signal_connect(bg_click, "pressed", G_CALLBACK(on_bg_click), NULL);
+    gtk_widget_add_controller(root, GTK_EVENT_CONTROLLER(bg_click));
+
+    GtkGesture *bg_rc = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(bg_rc), GDK_BUTTON_SECONDARY);
+    g_signal_connect(bg_rc, "pressed", G_CALLBACK(on_bg_secondary_click), NULL);
+    gtk_widget_add_controller(root, GTK_EVENT_CONTROLLER(bg_rc));
+
+    GtkEventController *kp = gtk_event_controller_key_new();
+    g_signal_connect(kp, "key-pressed", G_CALLBACK(on_key_pressed), NULL);
+    gtk_widget_add_controller(GTK_WIDGET(g_desk->win), kp);
+
+    gtk_window_set_child(g_desk->win, root);
+
+    GFile *dir_file = g_file_new_for_path(g_desk->dir);
+    g_desk->monitor = g_file_monitor_directory(dir_file,
+        G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
+    if (g_desk->monitor)
+        g_signal_connect(g_desk->monitor, "changed",
+            G_CALLBACK(on_dir_changed), NULL);
+    g_object_unref(dir_file);
+
+    desktop_menu_init(g_desk);
+
+    /* NON_UNIQUE skips bus registration so own the name here for Reload.
+     * REPLACE lets a nested dev session take it from the outer one */
+    g_bus_own_name(G_BUS_TYPE_SESSION, "org.obwl.Desktop",
+        G_BUS_NAME_OWNER_FLAGS_REPLACE | G_BUS_NAME_OWNER_FLAGS_ALLOW_REPLACEMENT,
+        NULL, on_name_acquired, NULL, NULL, NULL);
+
+    populate_desktop();
+    gtk_window_present(g_desk->win);
+    g_application_hold(G_APPLICATION(app));
+}
+
+static gboolean on_sigterm(gpointer app) {
+    g_application_quit(G_APPLICATION(app));
+    return G_SOURCE_REMOVE;
+}
+
+int main(int argc, char *argv[]) {
+    /* NON_UNIQUE because a nested session shares the bus with the outer
+     * compositor and a registered singleton would just hand off and exit */
+    GtkApplication *app = gtk_application_new("org.obwl.Desktop",
+        G_APPLICATION_NON_UNIQUE);
+    g_signal_connect(app, "activate", G_CALLBACK(app_activate), NULL);
+    g_unix_signal_add(SIGTERM, on_sigterm, app);
+    g_unix_signal_add(SIGINT,  on_sigterm, app);
+
+    int status = g_application_run(G_APPLICATION(app), argc, argv);
+    if (g_desk) {
+        if (g_desk->monitor) g_object_unref(g_desk->monitor);
+        if (g_desk->css) g_object_unref(g_desk->css);
+        for (GList *l = g_desk->items; l; l = l->next) item_free(l->data);
+        g_list_free(g_desk->items);
+        g_free(g_desk->dir);
+        desktop_menu_cleanup(g_desk);
+        g_free(g_desk);
+    }
+    g_object_unref(app);
+    return status;
+}

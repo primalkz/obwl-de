@@ -1,0 +1,10 @@
+# desktop icons and right-click menu appearance.
+# the settings app writes here and calls org.obwl.Desktop.Reload for live updates.
+
+[menu]
+# drop shadow under the right-click menu
+shadow = true
+# thin border around the menu
+border = true
+# corner radius in px
+radius = 12
