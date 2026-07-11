@@ -1,10 +1,12 @@
 #include "../module.h"
 #include "../../common/config.h"
+#include "../../common/ipc.h"
+#include "../../common/log.h"
 
 #include <time.h>
 #include <string.h>
 
-// clock module - clicking opens a calendar popover
+// clock, clicking it toggles the obwl-cal overlay
 
 typedef struct {
     GtkWidget *button;   // outer clickable button
@@ -31,29 +33,11 @@ static void clock_destroy(GtkWidget *widget, gpointer data) {
     g_free(d);
 }
 
-// build the calendar popover content
-static GtkWidget *build_calendar_popover(void) {
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
-    gtk_widget_set_margin_start(box, 10);
-    gtk_widget_set_margin_end(box, 10);
-    gtk_widget_set_margin_top(box, 10);
-    gtk_widget_set_margin_bottom(box, 10);
 
-    // full date header
-    time_t now = time(NULL);
-    struct tm *tm = localtime(&now);
-    char date_str[64];
-    strftime(date_str, sizeof(date_str), "%A, %B %-d  %Y", tm);
-    GtkWidget *date_label = gtk_label_new(date_str);
-    gtk_widget_add_css_class(date_label, "heading");
-    gtk_widget_set_halign(date_label, GTK_ALIGN_CENTER);
-    gtk_box_append(GTK_BOX(box), date_label);
-
-    // calendar widget
-    GtkWidget *cal = gtk_calendar_new();
-    gtk_box_append(GTK_BOX(box), cal);
-
-    return box;
+static void on_clock_clicked(GtkButton *btn, gpointer data) {
+    (void)btn; (void)data;
+    ipc_call("org.obwl.Cal", "/org/obwl/Cal",
+        "org.obwl.Cal", "Toggle", NULL);
 }
 
 static GtkWidget *clock_build(GtkOrientation orient, toml_table_t *opts) {
@@ -63,20 +47,16 @@ static GtkWidget *clock_build(GtkOrientation orient, toml_table_t *opts) {
     snprintf(d->fmt, sizeof(d->fmt), "%s",
         config_str(opts, "format", "%a %b %-d · %H:%M"));
 
-    // wrap in a MenuButton so clicking opens the calendar popover
-    d->button = gtk_menu_button_new();
+    d->button = gtk_button_new();
     gtk_widget_add_css_class(d->button, "panel-clock");
     gtk_widget_add_css_class(d->button, "flat");
+    gtk_widget_set_tooltip_text(d->button, "Calendar");
 
     d->label = gtk_label_new("");
     gtk_label_set_selectable(GTK_LABEL(d->label), false);
-    gtk_menu_button_set_child(GTK_MENU_BUTTON(d->button), d->label);
+    gtk_button_set_child(GTK_BUTTON(d->button), d->label);
 
-    // calendar popover
-    GtkPopover *popover = GTK_POPOVER(gtk_popover_new());
-    gtk_popover_set_has_arrow(popover, false);
-    gtk_popover_set_child(popover, build_calendar_popover());
-    gtk_menu_button_set_popover(GTK_MENU_BUTTON(d->button), GTK_WIDGET(popover));
+    g_signal_connect(d->button, "clicked", G_CALLBACK(on_clock_clicked), d);
 
     tick(d);
     d->timer_id = g_timeout_add_seconds(30, tick, d);
@@ -86,7 +66,145 @@ static GtkWidget *clock_build(GtkOrientation orient, toml_table_t *opts) {
     return d->button;
 }
 
+// write a key to [modules.clock] in panel.toml and reload the panel
+static void write_clock_str(const char *key, const char *value) {
+    const char *path = config_path("panel.toml");
+    char *contents = NULL;
+    g_file_get_contents(path, &contents, NULL, NULL);
+    if (!contents) return;
+
+    char *nl = g_strdup_printf("%s = \"%s\"", key, value);
+    char *sk = g_strdup_printf("%s ", key);
+    GString *out = g_string_new("");
+    char **lines = g_strsplit(contents, "\n", -1);
+    bool in_sec = false, found = false, wrote = false;
+
+    for (int i = 0; lines[i]; i++) {
+        char *t = g_strstrip(g_strdup(lines[i]));
+        if (strcmp(t, "[modules.clock]") == 0) { in_sec = true; found = true; }
+        else if (t[0] == '[' && in_sec) {
+            if (!wrote) { g_string_append_printf(out, "%s\n", nl); wrote = true; }
+            in_sec = false;
+        }
+        if (in_sec && !wrote && g_str_has_prefix(t, sk)) {
+            g_string_append_printf(out, "%s\n", nl);
+            wrote = true; g_free(t); continue;
+        }
+        g_string_append_printf(out, "%s\n", lines[i]);
+        g_free(t);
+    }
+    if (!wrote) {
+        if (!found) g_string_append(out, "\n[modules.clock]\n");
+        g_string_append_printf(out, "%s\n", nl);
+    }
+    g_file_set_contents(path, out->str, -1, NULL);
+    g_strfreev(lines); g_free(contents); g_free(sk); g_free(nl);
+    g_string_free(out, true);
+}
+
+typedef struct {
+    GtkWindow *parent;
+    GtkWidget *entry;
+    GtkWidget *preview;
+} ClockPropCtx;
+
+static void on_fmt_entry_changed(GtkEditable *e, gpointer data) {
+    GtkWidget *preview = data;
+    const char *fmt = gtk_editable_get_text(e);
+    time_t now = time(NULL);
+    char buf[128];
+    strftime(buf, sizeof(buf), fmt, localtime(&now));
+    gtk_label_set_text(GTK_LABEL(preview), buf);
+}
+
+static void on_clock_apply(GtkButton *btn, gpointer data) {
+    (void)btn;
+    ClockPropCtx *ctx = data;
+    const char *fmt = gtk_editable_get_text(GTK_EDITABLE(ctx->entry));
+    write_clock_str("format", fmt);
+    ipc_call("org.obwl.Panel", "/org/obwl/Panel", "org.obwl.Panel", "Reload", NULL);
+    gtk_window_destroy(ctx->parent);
+}
+
+static void clock_prop_ctx_free(gpointer p, GClosure *c) { (void)c; g_free(p); }
+
+static void clock_properties(GtkWindow *parent, const char *module_name) {
+    (void)module_name;
+
+    toml_table_t *cfg     = config_load(config_path("panel.toml"));
+    toml_table_t *modules = cfg ? config_table(cfg, "modules") : NULL;
+    toml_table_t *clkcfg  = modules ? toml_table_in(modules, "clock") : NULL;
+    const char   *cur_fmt = config_str(clkcfg, "format", "%a %b %-d \xc2\xb7 %H:%M");
+
+    GtkWidget *dlg = gtk_window_new();
+    gtk_window_set_title(GTK_WINDOW(dlg), "Clock Properties");
+    gtk_window_set_transient_for(GTK_WINDOW(dlg), parent);
+    gtk_window_set_modal(GTK_WINDOW(dlg), true);
+    gtk_window_set_default_size(GTK_WINDOW(dlg), 360, -1);
+    gtk_window_set_destroy_with_parent(GTK_WINDOW(dlg), true);
+
+    GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
+    gtk_widget_set_margin_start(vbox, 20);
+    gtk_widget_set_margin_end(vbox, 20);
+    gtk_widget_set_margin_top(vbox, 20);
+    gtk_widget_set_margin_bottom(vbox, 20);
+
+    GtkWidget *lbl = gtk_label_new("Time format string (strftime)");
+    gtk_widget_set_halign(lbl, GTK_ALIGN_START);
+    gtk_widget_add_css_class(lbl, "heading");
+    gtk_box_append(GTK_BOX(vbox), lbl);
+
+    GtkWidget *entry = gtk_entry_new();
+    gtk_editable_set_text(GTK_EDITABLE(entry), cur_fmt);
+    gtk_box_append(GTK_BOX(vbox), entry);
+
+    GtkWidget *preview = gtk_label_new("");
+    gtk_widget_add_css_class(preview, "dim-label");
+    gtk_widget_set_halign(preview, GTK_ALIGN_START);
+    gtk_box_append(GTK_BOX(vbox), preview);
+
+    {
+        time_t now = time(NULL);
+        char buf[128];
+        strftime(buf, sizeof(buf), cur_fmt, localtime(&now));
+        gtk_label_set_text(GTK_LABEL(preview), buf);
+    }
+    g_signal_connect(entry, "changed", G_CALLBACK(on_fmt_entry_changed), preview);
+
+    GtkWidget *hint = gtk_label_new(
+        "Common tokens: %H:%M  %I:%M %p  %a %b %-d  %Y");
+    gtk_widget_add_css_class(hint, "caption");
+    gtk_widget_add_css_class(hint, "dim-label");
+    gtk_widget_set_halign(hint, GTK_ALIGN_START);
+    gtk_label_set_wrap(GTK_LABEL(hint), true);
+    gtk_box_append(GTK_BOX(vbox), hint);
+
+    GtkWidget *btn_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(btn_row, GTK_ALIGN_END);
+    GtkWidget *cancel = gtk_button_new_with_label("Cancel");
+    GtkWidget *apply  = gtk_button_new_with_label("Apply");
+    gtk_widget_add_css_class(apply, "suggested-action");
+    g_signal_connect_swapped(cancel, "clicked",
+        G_CALLBACK(gtk_window_destroy), dlg);
+    gtk_box_append(GTK_BOX(btn_row), cancel);
+    gtk_box_append(GTK_BOX(btn_row), apply);
+    gtk_box_append(GTK_BOX(vbox), btn_row);
+
+    ClockPropCtx *ctx = g_new0(ClockPropCtx, 1);
+    ctx->parent  = GTK_WINDOW(dlg);
+    ctx->entry   = entry;
+    ctx->preview = preview;
+    g_signal_connect_data(apply, "clicked",
+        G_CALLBACK(on_clock_apply), ctx,
+        clock_prop_ctx_free, 0);
+
+    gtk_window_set_child(GTK_WINDOW(dlg), vbox);
+    gtk_window_present(GTK_WINDOW(dlg));
+    config_free(cfg);
+}
+
 const ObwlModule module_clock = {
-    .name  = "clock",
-    .build = clock_build,
+    .name       = "clock",
+    .build      = clock_build,
+    .properties = clock_properties,
 };
