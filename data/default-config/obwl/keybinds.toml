@@ -23,6 +23,26 @@ key    = "Super-space"
 action = "launcher"
 
 [[binds]]
+key    = "Super-Return"
+action = "terminal"
+
+[[binds]]
+key    = "Super-e"
+action = "files"
+
+[[binds]]
+key    = "Super-i"
+action = "settings"
+
+[[binds]]
+key    = "Super-a"
+action = "control-center"
+
+[[binds]]
+key    = "Super-c"
+action = "calendar"
+
+[[binds]]
 key    = "Super-l"
 action = "lock"
 
