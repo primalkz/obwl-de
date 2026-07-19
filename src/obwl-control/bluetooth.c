@@ -2,15 +2,9 @@
 #include <gio/gio.h>
 #include <string.h>
 
-/* bluetooth panel using org.bluez DBus API directly (no bluez-libs needed).
- *
- * bluez 5 object model (from bluez docs and busctl introspection):
- *   org.bluez on system bus
- *   /org/bluez/hci0 - adapter (org.bluez.Adapter1)
- *   /org/bluez/hci0/dev_XX_XX_XX_XX_XX_XX - device (org.bluez.Device1)
- *
- * we use GetManagedObjects on org.freedesktop.DBus.ObjectManager at /
- * to enumerate all objects in one call, then filter by interface. */
+/* bluetooth straight on the org.bluez DBus API so no bluez-libs dep.
+ * GetManagedObjects on ObjectManager at / gives every object in one call
+ * and we filter by interface after */
 
 #define BLUEZ_BUS       "org.bluez"
 #define BLUEZ_ADAPTER1  "org.bluez.Adapter1"
@@ -33,6 +27,7 @@ struct BluetoothPanel {
     GtkWidget  *status_lbl;
     GtkWidget  *dev_list;
     GtkWidget  *reveal;
+    GtkWidget  *expand_btn;
 
     GDBusConnection *bus;
     char        *adapter_path;  // /org/bluez/hci0
@@ -90,7 +85,6 @@ static GtkWidget *build_device_row(BtDevice *d) {
     gtk_widget_set_margin_top(box, 8);
     gtk_widget_set_margin_bottom(box, 8);
 
-    // device type icon
     const char *icon = d->icon ? d->icon : "bluetooth-symbolic";
     GtkWidget *ic = gtk_image_new_from_icon_name(icon);
     gtk_image_set_pixel_size(GTK_IMAGE(ic), 16);
@@ -113,29 +107,15 @@ static GtkWidget *build_device_row(BtDevice *d) {
     return row;
 }
 
-static void refresh_device_list(BluetoothPanel *p) {
-    if (!p->bus || !p->dev_list) return;
-
+static void populate_device_list(BluetoothPanel *p, GVariant *managed_objects) {
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(p->dev_list)) != NULL)
         gtk_list_box_remove(GTK_LIST_BOX(p->dev_list), child);
 
-    GError *err = NULL;
-    GVariant *result = g_dbus_connection_call_sync(p->bus,
-        BLUEZ_BUS, "/", BLUEZ_OBJ_MGMT, "GetManagedObjects",
-        NULL, G_VARIANT_TYPE("(a{oa{sa{sv}}})"),
-        G_DBUS_CALL_FLAGS_NONE, 2000, NULL, &err);
-
-    if (err || !result) { if (err) g_error_free(err); return; }
-
-    GVariant *objects;
-    g_variant_get(result, "(@a{oa{sa{sv}}}", &objects);
-
     GVariantIter obj_iter;
-    g_variant_iter_init(&obj_iter, objects);
+    g_variant_iter_init(&obj_iter, managed_objects);
     const char *obj_path;
     GVariant *ifaces;
-
     GPtrArray *devices = g_ptr_array_new_with_free_func(bt_device_free);
 
     while (g_variant_iter_next(&obj_iter, "{&o@a{sa{sv}}}", &obj_path, &ifaces)) {
@@ -148,7 +128,7 @@ static void refresh_device_list(BluetoothPanel *p) {
             d->icon      = dict_str(dev_iface, "Icon");
             d->connected = dict_bool(dev_iface, "Connected");
             d->paired    = dict_bool(dev_iface, "Paired");
-            if (d->paired)  // only show paired devices in normal view
+            if (d->paired)
                 g_ptr_array_add(devices, d);
             else
                 bt_device_free(d);
@@ -157,10 +137,6 @@ static void refresh_device_list(BluetoothPanel *p) {
         g_variant_unref(ifaces);
     }
 
-    g_variant_unref(objects);
-    g_variant_unref(result);
-
-    // connected devices first
     for (guint i = 0; i < devices->len; i++) {
         BtDevice *d = g_ptr_array_index(devices, i);
         if (d->connected)
@@ -171,8 +147,27 @@ static void refresh_device_list(BluetoothPanel *p) {
         if (!d->connected)
             gtk_list_box_append(GTK_LIST_BOX(p->dev_list), build_device_row(d));
     }
-
     g_ptr_array_free(devices, true);
+}
+
+static void on_managed_objects_for_devices(GObject *src, GAsyncResult *res, gpointer data) {
+    BluetoothPanel *p = data;
+    GError *err = NULL;
+    GVariant *result = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
+    if (err || !result) { if (err) g_error_free(err); return; }
+    GVariant *objects;
+    g_variant_get(result, "(@a{oa{sa{sv}}})", &objects);
+    populate_device_list(p, objects);
+    g_variant_unref(objects);
+    g_variant_unref(result);
+}
+
+static void refresh_device_list(BluetoothPanel *p) {
+    if (!p->bus || !p->dev_list) return;
+    g_dbus_connection_call(p->bus,
+        BLUEZ_BUS, "/", BLUEZ_OBJ_MGMT, "GetManagedObjects",
+        NULL, G_VARIANT_TYPE("(a{oa{sa{sv}}})"), G_DBUS_CALL_FLAGS_NONE,
+        2000, NULL, on_managed_objects_for_devices, p);
 }
 
 static void on_properties_changed(GDBusConnection *conn, const char *sender,
@@ -201,7 +196,13 @@ static void on_bt_toggle(GtkSwitch *sw, gboolean state, gpointer data) {
         NULL, G_DBUS_CALL_FLAGS_NONE, 2000, NULL, NULL, NULL);
 
     p->powered = state;
-    gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), state);
+    if (!state) {
+        gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
+        if (p->expand_btn) {
+            gtk_button_set_icon_name(GTK_BUTTON(p->expand_btn), "pan-end-symbolic");
+        }
+    }
+    // keep list collapsed by default; user expands explicitly with the arrow
 
     if (state) {
         // start scan when enabling
@@ -216,24 +217,23 @@ static void on_expand_clicked(GtkButton *btn, gpointer data) {
     (void)btn;
     BluetoothPanel *p = data;
     bool shown = gtk_revealer_get_reveal_child(GTK_REVEALER(p->reveal));
-    gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), !shown);
-    if (!shown) refresh_device_list(p);
+    bool will_show = !shown;
+    gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), will_show);
+    if (p->expand_btn) {
+        gtk_button_set_icon_name(GTK_BUTTON(p->expand_btn),
+            will_show ? "pan-down-symbolic" : "pan-end-symbolic");
+    }
+    if (will_show) refresh_device_list(p);
 }
 
-static void init_adapter(BluetoothPanel *p) {
-    if (!p->bus) return;
-
-    // get adapter path from GetManagedObjects
+static void on_managed_objects_for_init(GObject *src, GAsyncResult *res, gpointer data) {
+    BluetoothPanel *p = data;
     GError *err = NULL;
-    GVariant *result = g_dbus_connection_call_sync(p->bus,
-        BLUEZ_BUS, "/", BLUEZ_OBJ_MGMT, "GetManagedObjects",
-        NULL, G_VARIANT_TYPE("(a{oa{sa{sv}}})"),
-        G_DBUS_CALL_FLAGS_NONE, 2000, NULL, &err);
-
+    GVariant *result = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
     if (err || !result) { if (err) g_error_free(err); return; }
 
     GVariant *objects;
-    g_variant_get(result, "(@a{oa{sa{sv}}}", &objects);
+    g_variant_get(result, "(@a{oa{sa{sv}}})", &objects);
 
     GVariantIter iter;
     g_variant_iter_init(&iter, objects);
@@ -251,22 +251,27 @@ static void init_adapter(BluetoothPanel *p) {
         g_variant_unref(ifaces);
         if (p->adapter_path) break;
     }
-
     g_variant_unref(objects);
     g_variant_unref(result);
 
-    // subscribe to PropertiesChanged on the bluez bus for live updates
     p->prop_sub = g_dbus_connection_signal_subscribe(p->bus,
         BLUEZ_BUS, "org.freedesktop.DBus.Properties", "PropertiesChanged",
         NULL, NULL, G_DBUS_SIGNAL_FLAGS_NONE,
         on_properties_changed, p, NULL);
 }
 
+static void init_adapter(BluetoothPanel *p) {
+    if (!p->bus) return;
+    g_dbus_connection_call(p->bus,
+        BLUEZ_BUS, "/", BLUEZ_OBJ_MGMT, "GetManagedObjects",
+        NULL, G_VARIANT_TYPE("(a{oa{sa{sv}}})"), G_DBUS_CALL_FLAGS_NONE,
+        2000, NULL, on_managed_objects_for_init, p);
+}
+
 BluetoothPanel *bluetooth_panel_new(void) {
     BluetoothPanel *p = g_new0(BluetoothPanel, 1);
     p->root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 
-    // header row
     GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_widget_set_margin_start(hdr, 14);
     gtk_widget_set_margin_end(hdr, 14);
@@ -274,7 +279,7 @@ BluetoothPanel *bluetooth_panel_new(void) {
     gtk_widget_set_margin_bottom(hdr, 10);
 
     GtkWidget *bt_icon = gtk_image_new_from_icon_name("bluetooth-symbolic");
-    gtk_image_set_pixel_size(GTK_IMAGE(bt_icon), 18);
+    gtk_image_set_pixel_size(GTK_IMAGE(bt_icon), 16);
     gtk_box_append(GTK_BOX(hdr), bt_icon);
 
     GtkWidget *label_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
@@ -293,6 +298,7 @@ BluetoothPanel *bluetooth_panel_new(void) {
     GtkWidget *expand_btn = gtk_button_new_from_icon_name("pan-end-symbolic");
     gtk_widget_add_css_class(expand_btn, "flat");
     gtk_widget_add_css_class(expand_btn, "circular");
+    p->expand_btn = expand_btn;
     g_signal_connect(expand_btn, "clicked", G_CALLBACK(on_expand_clicked), p);
     gtk_box_append(GTK_BOX(hdr), expand_btn);
 
@@ -302,8 +308,8 @@ BluetoothPanel *bluetooth_panel_new(void) {
     gtk_box_append(GTK_BOX(hdr), p->sw);
     gtk_box_append(GTK_BOX(p->root), hdr);
 
-    // device list inside revealer
     p->reveal = gtk_revealer_new();
+    gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
     gtk_revealer_set_transition_type(GTK_REVEALER(p->reveal),
         GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
     gtk_revealer_set_transition_duration(GTK_REVEALER(p->reveal), 200);
@@ -318,7 +324,6 @@ BluetoothPanel *bluetooth_panel_new(void) {
     gtk_revealer_set_child(GTK_REVEALER(p->reveal), p->dev_list);
     gtk_box_append(GTK_BOX(p->root), p->reveal);
 
-    // connect to system bus (bluez lives on system bus)
     GError *err = NULL;
     p->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &err);
     if (!err) init_adapter(p);
@@ -328,6 +333,14 @@ BluetoothPanel *bluetooth_panel_new(void) {
 }
 
 GtkWidget *bluetooth_panel_get_widget(BluetoothPanel *p) { return p->root; }
+
+void bluetooth_panel_collapse(BluetoothPanel *p) {
+    if (!p || !p->reveal) return;
+    gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
+    if (p->expand_btn) {
+        gtk_button_set_icon_name(GTK_BUTTON(p->expand_btn), "pan-end-symbolic");
+    }
+}
 
 void bluetooth_panel_free(BluetoothPanel *p) {
     if (p->bus) {

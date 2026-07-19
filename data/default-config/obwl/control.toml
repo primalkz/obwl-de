@@ -1,0 +1,11 @@
+# control center section visibility.
+# the settings app writes here and calls org.obwl.Control.Reload for live updates.
+# every section defaults to visible; set false to hide it.
+
+[sections]
+wifi = true
+bluetooth = true
+audio = true
+brightness = true
+nightlight = true
+media = true

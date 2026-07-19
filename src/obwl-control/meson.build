@@ -7,11 +7,12 @@ executable('obwl-control',
     'wifi.c',
     'bluetooth.c',
     'audio.c',
+    'mpris.c',
     dependencies: [dep_common, dep_libnm, dep_m],
     install: true,
 )
 
-# obwl-control-toggle is a symlink — argv[1]="toggle" hides/shows
+# obwl-control-toggle is a symlink - argv[1]="toggle" hides/shows
 install_symlink('obwl-control-toggle',
     pointing_to: 'obwl-control',
     install_dir: get_option('bindir'),
