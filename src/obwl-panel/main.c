@@ -8,14 +8,8 @@
 
 static GPtrArray *g_panels = NULL;  // all active panel windows
 
-/*
- * org.obwl.Panel DBus interface
- * methods:
- *   Reload()            - re-read panel.toml and rebuild modules
- *   SetTheme(name: s)   - apply a GTK theme name to this process
- *                         (GtkSettings is per-process, settings app calls
- *                          this so the panel picks up the new theme colors)
- */
+/* org.obwl.Panel: Reload() and SetTheme(s). GtkSettings is per-process so
+ * the settings app calls every component instead of just writing the file */
 static const char PANEL_PATH[] = "/org/obwl/Panel";
 
 static void handle_method(GDBusConnection *conn, const char *sender,
@@ -86,6 +80,10 @@ static const char iface_xml[] =
 
 static void app_activate(GtkApplication *app, gpointer data) {
     (void)data;
+
+    // duplicate launches re-enter here so don't build a second panel
+    if (g_panels)
+        return;
 
     g_panels = panels_create_all(app);
 

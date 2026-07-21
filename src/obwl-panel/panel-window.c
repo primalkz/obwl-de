@@ -8,6 +8,7 @@
 struct PanelWindow {
     GtkApplication *app;
     GtkWindow      *win;
+    GdkMonitor     *monitor;  // output this window is pinned to, NULL if unpinned
 
     GtkWidget *box_start;
     GtkWidget *box_center;
@@ -16,124 +17,156 @@ struct PanelWindow {
 
     ObwlEdge edge;
     int      size;
+    bool     dock_mode;  // floating dock island vs full-width panel
+    bool     autohide;  // slide off-screen, reveal on pointer at edge
+    bool     hidden;
     char     preset[32];
-    int      panel_idx;  // index into [[panels]] array, or -1 for legacy
+    int      panel_idx;
+
+    guint    resize_idle_id;
+    guint    hide_timer;
 };
 
-// CSS is loaded from ~/.config/obwl/panel.css (installed from data/default-config)
-// fallback inline CSS ensures the panel is usable even without the file
+// panel.css lives in ~/.config/obwl, this is the fallback when it is missing
 static const char PANEL_CSS_FALLBACK[] =
     "window.panel {"
-    "  border-bottom: 1px solid alpha(#ffffff, 0.10);"
-    "  font-family: Inter, system-ui, sans-serif;"
+    "  background-color: @theme_bg_color;"
+    "  border-bottom: 1px solid alpha(@theme_fg_color, 0.10);"
     "  font-size: 13px;"
-    "  color: #ffffff;"
+    "  color: @theme_fg_color;"
     "}"
-    "window.panel.bottom { border-bottom: none; border-top: 1px solid alpha(#ffffff, 0.10); }"
-    "window.panel.left   { border-bottom: none; border-right: 1px solid alpha(#ffffff, 0.10); }"
-    "window.panel.right  { border-bottom: none; border-left: 1px solid alpha(#ffffff, 0.10); }"
-
-    // inner padding for each section
-    ".panel-box { padding: 0 6px; }"
-
-    // every widget in the panel inherits white text
-    ".panel-module * { color: #ffffff; }"
-    ".panel-module label { color: #ffffff; font-size: 13px; }"
-
-    // generic flat button style used by all panel modules
+    "window.panel.bottom { border-bottom: none; border-top: 1px solid alpha(@theme_fg_color, 0.10); }"
+    "window.panel.left { border-bottom: none; border-right: 1px solid alpha(@theme_fg_color, 0.10); }"
+    "window.panel.right { border-bottom: none; border-left: 1px solid alpha(@theme_fg_color, 0.10); }"
+    "window.panel.dock {"
+    "  background-color: alpha(@theme_bg_color, 0.88);"
+    "  border-radius: 18px;"
+    "  border: 1px solid alpha(@theme_fg_color, 0.10);"
+    "  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.40),"
+    "              0 2px 6px rgba(0, 0, 0, 0.24);"
+    "}"
+    ".panel-box { padding: 0 4px; }"
     ".panel-module button {"
     "  background: none;"
     "  border: none;"
     "  border-radius: 6px;"
     "  padding: 3px 7px;"
-    "  color: #ffffff;"
+    "  color: @theme_fg_color;"
     "  min-height: 0;"
     "  min-width: 0;"
     "}"
-    ".panel-module button:hover { background-color: alpha(#ffffff, 0.12); }"
-    ".panel-module button:active { background-color: alpha(#ffffff, 0.20); }"
-
-    // menu button - the apple/start button
-    ".panel-menu-button { border-radius: 6px; padding: 3px 8px; }"
-    ".panel-menu-button:hover { background-color: alpha(#ffffff, 0.14); }"
-    ".panel-launcher-button { border-radius: 6px; padding: 3px 8px; }"
-
-    // clock - slightly bolder, dead center
-    ".panel-clock {"
-    "  font-size: 13px;"
-    "  font-weight: 500;"
-    "  color: #ffffff;"
-    "  padding: 0 8px;"
-    "}"
-
-    // active app label
-    ".panel-active-app {"
-    "  font-size: 13px;"
-    "  font-weight: 600;"
-    "  color: #ffffff;"
-    "  padding: 0 4px;"
-    "}"
-
-    // status icons: network, battery, volume
-    ".panel-network, .panel-battery, .panel-volume {"
-    "  padding: 0 4px;"
-    "  border-radius: 6px;"
-    "}"
+    ".panel-module button:hover { background-color: alpha(@theme_fg_color, 0.10); }"
+    ".panel-module button:active { background-color: alpha(@theme_fg_color, 0.18); }"
+    ".panel-clock { font-size: 13px; font-weight: 500; padding: 0 8px; }"
+    ".panel-active-app { font-size: 13px; font-weight: 600; padding: 0 4px; }"
+    ".panel-network, .panel-battery, .panel-volume { padding: 0 4px; border-radius: 6px; }"
     ".panel-network:hover, .panel-battery:hover, .panel-volume:hover {"
-    "  background-color: alpha(#ffffff, 0.10);"
+    "  background-color: alpha(@theme_fg_color, 0.10);"
     "}"
-    ".panel-network image, .panel-battery image, .panel-volume image {"
-    "  -gtk-icon-size: 16px;"
-    "  color: #ffffff;"
-    "}"
-    ".panel-network label, .panel-battery label, .panel-volume label {"
-    "  font-size: 12px;"
-    "  color: rgba(255,255,255,0.85);"
-    "}"
-    ".battery-warning image { color: #e6a817; }"
-    ".battery-critical image { color: #c0392b; }"
-
-    // workspace buttons
+    ".panel-network label, .panel-battery label, .panel-volume label { font-size: 12px; }"
+    ".battery-warning image { color: @warning_color; }"
+    ".battery-critical image { color: @error_color; }"
     ".panel-workspaces { padding: 0 2px; }"
     ".panel-workspace-button {"
-    "  border-radius: 4px;"
-    "  padding: 2px 7px;"
-    "  font-size: 12px;"
-    "  color: rgba(255,255,255,0.55);"
-    "  min-height: 0;"
-    "  min-width: 0;"
+    "  border-radius: 4px; padding: 2px 7px; font-size: 12px;"
+    "  min-height: 0; min-width: 0; opacity: 0.55;"
     "}"
     ".panel-workspace-button.active {"
-    "  background-color: alpha(#ffffff, 0.18);"
-    "  color: #ffffff;"
-    "  font-weight: 600;"
+    "  background-color: alpha(@theme_selected_bg_color, 0.22);"
+    "  opacity: 1; font-weight: 600;"
     "}"
-    ".panel-workspace-button:hover { background-color: alpha(#ffffff, 0.10); }"
-
-    // window list
+    ".panel-workspace-button:hover { background-color: alpha(@theme_fg_color, 0.08); opacity: 0.85; }"
     ".panel-window-list { padding: 0 2px; }"
-    ".panel-window-button {"
-    "  border-radius: 6px;"
-    "  padding: 2px 10px;"
-    "  font-size: 12px;"
-    "  color: rgba(255,255,255,0.7);"
-    "  min-height: 0;"
-    "}"
-    ".panel-window-button.active {"
-    "  background-color: alpha(#ffffff, 0.15);"
-    "  color: #ffffff;"
-    "  font-weight: 500;"
-    "}"
-
-    // quick-settings button
+    ".panel-window-button { border-radius: 6px; padding: 2px 10px; font-size: 12px; min-height: 0; }"
+    ".panel-window-button.active { background-color: alpha(@theme_selected_bg_color, 0.18); font-weight: 500; }"
     ".panel-qs-btn { border-radius: 6px; padding: 3px 7px; }"
-    ".panel-qs-btn:hover { background-color: alpha(#ffffff, 0.12); }"
+    ".panel-qs-btn:hover { background-color: alpha(@theme_fg_color, 0.10); }"
 
     ".panel-tray { padding: 0 2px; }"
     ".panel-tray-item { border-radius: 5px; padding: 2px 4px; }"
     ".panel-tray-item:hover { background-color: alpha(#ffffff, 0.12); }"
     ".panel-tray-item image { color: #f2f2f7; }"
     ;
+
+typedef struct {
+    char      *mod_name;
+    void     (*props_fn)(GtkWindow *, const char *);
+    GtkWindow *parent_win;
+    GtkWidget *popover;
+} ModMenuCtx;
+
+static void mod_menu_ctx_free(gpointer p) {
+    ModMenuCtx *ctx = p;
+    g_free(ctx->mod_name);
+    g_free(ctx);
+}
+
+static void on_mod_props_clicked(GtkButton *btn, gpointer data) {
+    (void)btn;
+    ModMenuCtx *ctx = data;
+    // popdown can fire closed synchronously and free ctx under us
+    void     (*fn)(GtkWindow *, const char *) = ctx->props_fn;
+    char      *name = g_strdup(ctx->mod_name);
+    GtkWindow *win  = ctx->parent_win;
+    gtk_popover_popdown(GTK_POPOVER(ctx->popover));
+    if (fn) fn(win, name);
+    g_free(name);
+}
+
+static void on_mod_remove_clicked(GtkButton *btn, gpointer data) {
+    (void)btn;
+    ModMenuCtx *ctx = data;
+    gtk_popover_popdown(GTK_POPOVER(ctx->popover));
+    log_info("TODO: remove module '%s' from panel.toml", ctx->mod_name);
+}
+
+static void on_module_right_click(GtkGestureClick *g, int n,
+    double x, double y, gpointer user_data)
+{
+    (void)n; (void)user_data;
+    GtkWidget *widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(g));
+    const char *mod_name = g_object_get_data(G_OBJECT(g), "mod-name");
+    void (*props_fn)(GtkWindow *, const char *) =
+        g_object_get_data(G_OBJECT(g), "mod-props");
+    PanelWindow *p = g_object_get_data(G_OBJECT(g), "panel-win");
+
+    ModMenuCtx *ctx = g_new0(ModMenuCtx, 1);
+    ctx->mod_name   = g_strdup(mod_name);
+    ctx->props_fn   = props_fn;
+    ctx->parent_win = p->win;
+
+    GtkWidget *popover = gtk_popover_new();
+    ctx->popover = popover;
+    g_object_set_data_full(G_OBJECT(popover), "ctx", ctx, mod_menu_ctx_free);
+    g_signal_connect(popover, "closed", G_CALLBACK(gtk_widget_unparent), NULL);
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_add_css_class(box, "module-context-menu");
+
+    if (props_fn) {
+        GtkWidget *btn = gtk_button_new_with_label("Properties...");
+        gtk_widget_add_css_class(btn, "flat");
+        g_signal_connect(btn, "clicked", G_CALLBACK(on_mod_props_clicked), ctx);
+        gtk_box_append(GTK_BOX(box), btn);
+    }
+
+    GtkWidget *rem = gtk_button_new_with_label("Remove from Panel");
+    gtk_widget_add_css_class(rem, "flat");
+    g_signal_connect(rem, "clicked", G_CALLBACK(on_mod_remove_clicked), ctx);
+    gtk_box_append(GTK_BOX(box), rem);
+
+    gtk_popover_set_child(GTK_POPOVER(popover), box);
+    gtk_widget_set_parent(popover, widget);
+    gtk_popover_set_pointing_to(GTK_POPOVER(popover),
+        &(GdkRectangle){(int)x, (int)y, 1, 1});
+    gtk_popover_popup(GTK_POPOVER(popover));
+}
+
+// mod->destroy wants one arg but the destroy signal passes two
+static void call_module_destroy(GtkWidget *widget, gpointer data) {
+    void (*fn)(GtkWidget *) = data;
+    fn(widget);
+}
 
 static void on_panel_rclick(GtkGestureClick *g, int n,
     double x, double y, gpointer d)
@@ -142,10 +175,102 @@ static void on_panel_rclick(GtkGestureClick *g, int n,
     g_spawn_command_line_async("obwl-settings", NULL);
 }
 
+/* a negative margin pushes the surface past the screen edge so a strip stays
+ * visible as the hot zone. revealing just restores the normal margin */
+#define AUTOHIDE_PEEK_PX   3
+#define AUTOHIDE_DELAY_MS  800
+
+static GtkLayerShellEdge layer_edge_for(ObwlEdge e) {
+    switch (e) {
+    case OBWL_EDGE_TOP:    return GTK_LAYER_SHELL_EDGE_TOP;
+    case OBWL_EDGE_BOTTOM: return GTK_LAYER_SHELL_EDGE_BOTTOM;
+    case OBWL_EDGE_LEFT:   return GTK_LAYER_SHELL_EDGE_LEFT;
+    default:               return GTK_LAYER_SHELL_EDGE_RIGHT;
+    }
+}
+
+static void dock_set_hidden(PanelWindow *p, bool hidden) {
+    if (p->hidden == hidden) return;
+    p->hidden = hidden;
+
+    // height for top/bottom panels and width for sides
+    int extent;
+    if (p->edge == OBWL_EDGE_TOP || p->edge == OBWL_EDGE_BOTTOM)
+        extent = gtk_widget_get_height(GTK_WIDGET(p->win));
+    else
+        extent = gtk_widget_get_width(GTK_WIDGET(p->win));
+    if (extent <= 0) extent = p->size;
+
+    int normal_margin = p->dock_mode ? 8 : 0;
+    int margin = hidden ? -(extent - AUTOHIDE_PEEK_PX) : normal_margin;
+    gtk_layer_set_margin(p->win, layer_edge_for(p->edge), margin);
+}
+
+static gboolean dock_hide_timeout(gpointer data) {
+    PanelWindow *p = data;
+    p->hide_timer = 0;
+    if (p->autohide)
+        dock_set_hidden(p, true);
+    return G_SOURCE_REMOVE;
+}
+
+static void dock_schedule_hide(PanelWindow *p) {
+    if (!p->autohide) return;
+    if (p->hide_timer) g_source_remove(p->hide_timer);
+    p->hide_timer = g_timeout_add(AUTOHIDE_DELAY_MS, dock_hide_timeout, p);
+}
+
+static void on_dock_pointer_enter(GtkEventControllerMotion *ctrl,
+    double x, double y, gpointer data)
+{
+    (void)ctrl; (void)x; (void)y;
+    PanelWindow *p = data;
+    if (!p->autohide) return;
+    if (p->hide_timer) { g_source_remove(p->hide_timer); p->hide_timer = 0; }
+    dock_set_hidden(p, false);
+}
+
+static void on_dock_pointer_leave(GtkEventControllerMotion *ctrl, gpointer data) {
+    (void)ctrl;
+    dock_schedule_hide(data);
+}
+
+static void apply_layer_geometry(PanelWindow *p) {
+    layer_window_set_edge(p->win, p->edge, p->size);
+
+    if (!p->dock_mode) {
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_TOP, 0);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_BOTTOM, 0);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_LEFT, 0);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_RIGHT, 0);
+        return;
+    }
+
+    switch (p->edge) {
+    case OBWL_EDGE_TOP:
+    case OBWL_EDGE_BOTTOM:
+        gtk_layer_set_anchor(p->win, GTK_LAYER_SHELL_EDGE_LEFT,  false);
+        gtk_layer_set_anchor(p->win, GTK_LAYER_SHELL_EDGE_RIGHT, false);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_TOP,    8);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_BOTTOM, 8);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_LEFT,  32);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_RIGHT, 32);
+        break;
+    case OBWL_EDGE_LEFT:
+    case OBWL_EDGE_RIGHT:
+        gtk_layer_set_anchor(p->win, GTK_LAYER_SHELL_EDGE_TOP,    false);
+        gtk_layer_set_anchor(p->win, GTK_LAYER_SHELL_EDGE_BOTTOM, false);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_LEFT,   8);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_RIGHT,  8);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_TOP,   32);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_BOTTOM, 32);
+        break;
+    }
+}
+
 static void load_css(GtkWindow *win) {
     GdkDisplay *display = gtk_widget_get_display(GTK_WIDGET(win));
 
-    // try the user's panel.css first
     const char *css_path = config_path("panel.css");
     GtkCssProvider *css = gtk_css_provider_new();
 
@@ -154,7 +279,6 @@ static void load_css(GtkWindow *win) {
     gtk_css_provider_load_from_file(css, f);
     g_object_unref(f);
     if (err) {
-        // file not found or parse error - fall back to built-in
         log_debug("panel.css not loaded (%s), using fallback", err->message);
         g_error_free(err);
         g_object_unref(css);
@@ -162,16 +286,45 @@ static void load_css(GtkWindow *win) {
         gtk_css_provider_load_from_string(css, PANEL_CSS_FALLBACK);
     }
 
-    // gtk loads theme providers at THEME priority (200), so our app-level variables like @theme_bg_color come from
-    // the GTK theme at THEME priority (200), so they resolve correctly here
+    // app-level vars resolve because the GTK theme loads at THEME priority
     gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(css),
         GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
 }
 
-// build one section (start/center/end) from a toml array of module names
-static void populate_section(GtkWidget *box, toml_array_t *module_names,
-    toml_table_t *modules_cfg, GtkOrientation orient)
+/* panel.css hardcodes px on each child class so a parent font-size never
+ * cascades. this re-declares them at APPLICATION+1 so font_size wins. kept
+ * file-scope so reload updates it in place instead of stacking providers */
+static void apply_font_size(GtkWindow *win, int font_size) {
+    static GtkCssProvider *font_override = NULL;
+
+    if (font_size < 8)  font_size = 8;   // clamp to a sane range so a bad
+    if (font_size > 28) font_size = 28;  // config value cannot break the panel
+
+    GdkDisplay *display = gtk_widget_get_display(GTK_WIDGET(win));
+
+    if (!font_override) {
+        font_override = gtk_css_provider_new();
+        gtk_style_context_add_provider_for_display(display,
+            GTK_STYLE_PROVIDER(font_override),
+            GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+    }
+
+    // panel.css keeps secondary classes 1px under the main size
+    int sub = font_size - 1;
+    char *css = g_strdup_printf(
+        "window.panel { font-size: %dpx; }"
+        ".panel-clock, .panel-active-app { font-size: %dpx; }"
+        ".panel-network label, .panel-battery label, .panel-volume label,"
+        ".panel-window-button, .panel-workspace-button { font-size: %dpx; }",
+        font_size, font_size, sub);
+    gtk_css_provider_load_from_string(font_override, css);
+    g_free(css);
+}
+
+static void populate_section(PanelWindow *p, GtkWidget *box,
+    toml_array_t *module_names, toml_table_t *modules_cfg,
+    GtkOrientation orient)
 {
     if (!module_names) return;
 
@@ -187,7 +340,6 @@ static void populate_section(GtkWidget *box, toml_array_t *module_names,
             continue;
         }
 
-        // pass the [modules.name] subtable as options (can be NULL)
         toml_table_t *opts = modules_cfg
             ? toml_table_in(modules_cfg, d.u.s)
             : NULL;
@@ -195,6 +347,24 @@ static void populate_section(GtkWidget *box, toml_array_t *module_names,
         GtkWidget *widget = mod->build(orient, opts);
         if (widget) {
             gtk_widget_add_css_class(widget, "panel-module");
+
+            if (mod->destroy)
+                g_signal_connect(widget, "destroy",
+                    G_CALLBACK(call_module_destroy),
+                    (gpointer)mod->destroy);
+
+            GtkGesture *rc = gtk_gesture_click_new();
+            gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rc),
+                GDK_BUTTON_SECONDARY);
+            g_object_set_data_full(G_OBJECT(rc), "mod-name",
+                g_strdup(d.u.s), g_free);
+            g_object_set_data(G_OBJECT(rc), "mod-props",
+                (gpointer)(mod->properties));
+            g_object_set_data(G_OBJECT(rc), "panel-win", p);
+            g_signal_connect(rc, "pressed",
+                G_CALLBACK(on_module_right_click), NULL);
+            gtk_widget_add_controller(widget, GTK_EVENT_CONTROLLER(rc));
+
             gtk_box_append(GTK_BOX(box), widget);
         }
 
@@ -209,6 +379,55 @@ static void clear_box(GtkWidget *box) {
     }
 }
 
+static gboolean apply_content_resize(gpointer data) {
+    PanelWindow *p = data;
+    p->resize_idle_id = 0;
+
+    if (!p->dock_mode)
+        return G_SOURCE_REMOVE;
+
+    if (!p->box_main || !gtk_widget_get_mapped(GTK_WIDGET(p->win)))
+        return G_SOURCE_REMOVE;
+
+    /* GtkWindow resolves the final size as MAX(size_request, default) so a
+     * smaller request alone can never shrink the dock. clear the default */
+    gtk_window_set_default_size(p->win, -1, -1);
+
+    int min = 0, nat = 0;
+    if (p->edge == OBWL_EDGE_TOP || p->edge == OBWL_EDGE_BOTTOM) {
+        gtk_widget_measure(p->box_main, GTK_ORIENTATION_HORIZONTAL, p->size,
+            &min, &nat, NULL, NULL);
+        gtk_widget_set_size_request(GTK_WIDGET(p->win), MAX(min, nat), p->size);
+    } else {
+        gtk_widget_measure(p->box_main, GTK_ORIENTATION_VERTICAL, p->size,
+            &min, &nat, NULL, NULL);
+        gtk_widget_set_size_request(GTK_WIDGET(p->win), p->size, MAX(min, nat));
+    }
+
+    gtk_widget_queue_resize(GTK_WIDGET(p->win));
+    GdkSurface *surf = gtk_native_get_surface(GTK_NATIVE(p->win));
+    if (surf)
+        gdk_surface_request_layout(surf);
+
+    return G_SOURCE_REMOVE;
+}
+
+void panel_window_queue_content_resize(GtkWidget *child) {
+    GtkWidget *win = gtk_widget_get_ancestor(child, GTK_TYPE_WINDOW);
+    if (!win)
+        return;
+
+    PanelWindow *p = g_object_get_data(G_OBJECT(win), "panel-window");
+    if (!p || !p->dock_mode)
+        return;
+
+    /* HIGH_IDLE runs before the frame clock so the resize lands in the same
+     * frame. plain g_idle_add runs after and waits for the next wakeup */
+    if (!p->resize_idle_id)
+        p->resize_idle_id = g_idle_add_full(G_PRIORITY_HIGH_IDLE,
+            apply_content_resize, p, NULL);
+}
+
 static void build_layout(PanelWindow *p, toml_table_t *cfg) {
     clear_box(p->box_start);
     clear_box(p->box_center);
@@ -218,11 +437,10 @@ static void build_layout(PanelWindow *p, toml_table_t *cfg) {
         ? GTK_ORIENTATION_VERTICAL
         : GTK_ORIENTATION_HORIZONTAL;
 
-    // pick the right layout table based on preset
     char layout_key[64];
     snprintf(layout_key, sizeof(layout_key), "layout.%s", p->preset);
 
-    // tomlc99 doesn't support dotted keys directly, we get the nested table
+    // tomlc99 has no dotted keys so walk the nested table
     toml_table_t *layouts = config_table(cfg, "layout");
     toml_table_t *layout  = layouts ? toml_table_in(layouts, p->preset) : NULL;
 
@@ -234,21 +452,21 @@ static void build_layout(PanelWindow *p, toml_table_t *cfg) {
     toml_table_t *modules_cfg = config_table(cfg, "modules");
 
     if (layout) {
-        populate_section(p->box_start,  toml_array_in(layout, "start"),  modules_cfg, orient);
-        populate_section(p->box_center, toml_array_in(layout, "center"), modules_cfg, orient);
-        populate_section(p->box_end,    toml_array_in(layout, "end"),    modules_cfg, orient);
+        populate_section(p, p->box_start,  toml_array_in(layout, "start"),  modules_cfg, orient);
+        populate_section(p, p->box_center, toml_array_in(layout, "center"), modules_cfg, orient);
+        populate_section(p, p->box_end,    toml_array_in(layout, "end"),    modules_cfg, orient);
     }
 }
 
-PanelWindow *panel_window_new(GtkApplication *app, int panel_idx) {
+PanelWindow *panel_window_new(GtkApplication *app, int panel_idx, GdkMonitor *monitor) {
     PanelWindow *p = g_new0(PanelWindow, 1);
     p->app = app;
+    p->monitor = monitor;
 
     const char *cfg_file = config_path("panel.toml");
     toml_table_t *cfg = config_load(cfg_file);
 
-    /* try [[panels]] array first (new multi-panel format).
-     * fall back to legacy [panel] section if array not present. */
+    // [[panels]] array wins, legacy [panel] is the fallback
     toml_table_t *panel_cfg = NULL;
     toml_array_t *panels_arr = config_array(cfg, "panels");
     if (panels_arr && panel_idx >= 0 && panel_idx < toml_array_nelem(panels_arr)) {
@@ -258,30 +476,46 @@ PanelWindow *panel_window_new(GtkApplication *app, int panel_idx) {
     }
 
     p->panel_idx = panel_idx;
-    p->edge = layer_edge_from_str(config_str(panel_cfg, "edge", "top"));
-    p->size = (int)config_int(panel_cfg, "size", 32);
+    p->edge      = layer_edge_from_str(config_str(panel_cfg, "edge", "top"));
+    p->size      = (int)config_int(panel_cfg, "size", 32);
+    p->dock_mode = strcmp(config_str(panel_cfg, "mode", "panel"), "dock") == 0;
+    p->autohide  = config_bool(panel_cfg, "autohide", false);
     snprintf(p->preset, sizeof(p->preset), "%s",
         config_str(panel_cfg, "preset", "mac"));
 
-    // create window
     p->win = GTK_WINDOW(gtk_application_window_new(app));
     gtk_window_set_title(p->win, "obwl-panel");
+    g_object_set_data(G_OBJECT(p->win), "panel-window", p);
     gtk_widget_add_css_class(GTK_WIDGET(p->win), "panel");
 
-    // add edge class for CSS targeting
     const char *edge_class[] = {"top", "bottom", "left", "right"};
     gtk_widget_add_css_class(GTK_WIDGET(p->win), edge_class[p->edge]);
+    if (p->dock_mode)
+        gtk_widget_add_css_class(GTK_WIDGET(p->win), "dock");
 
     load_css(p->win);
+    apply_font_size(p->win, (int)config_int(cfg, "font_size", 13));
 
-    // set up layer shell
-    // -1 = auto exclusive zone: uses the actual rendered height, same approach as Waybar
-    layer_window_init(p->win, GTK_LAYER_SHELL_LAYER_TOP,
-        p->edge, p->size, -1, "obwl-panel");
+    gtk_layer_init_for_window(p->win);
+    gtk_layer_set_layer(p->win, GTK_LAYER_SHELL_LAYER_TOP);
+    gtk_layer_set_namespace(p->win, "obwl-panel");
+    // pin before present, layer-shell wants the monitor set pre-map
+    if (monitor)
+        gtk_layer_set_monitor(p->win, monitor);
+    if (p->autohide)
+        gtk_layer_set_exclusive_zone(p->win, 0);
+    else
+        gtk_layer_auto_exclusive_zone_enable(p->win);
+    apply_layer_geometry(p);
     gtk_layer_set_keyboard_mode(p->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
 
-    // layout structure - three boxes inside a center box
-    // center box defaults to horizontal and needs explicit orientation update for left/right panels
+    // controller stays attached so reload can toggle autohide in place
+    GtkEventController *motion = gtk_event_controller_motion_new();
+    g_signal_connect(motion, "enter", G_CALLBACK(on_dock_pointer_enter), p);
+    g_signal_connect(motion, "leave", G_CALLBACK(on_dock_pointer_leave), p);
+    gtk_widget_add_controller(GTK_WIDGET(p->win), motion);
+
+    // center box defaults to horizontal so sides need it set explicitly
     GtkOrientation orient = (p->edge == OBWL_EDGE_LEFT || p->edge == OBWL_EDGE_RIGHT)
         ? GTK_ORIENTATION_VERTICAL
         : GTK_ORIENTATION_HORIZONTAL;
@@ -302,7 +536,7 @@ PanelWindow *panel_window_new(GtkApplication *app, int panel_idx) {
 
     gtk_window_set_child(p->win, p->box_main);
 
-    // right-click on the panel → open settings app
+    // right click opens settings
     GtkGesture *rclick = gtk_gesture_click_new();
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rclick), GDK_BUTTON_SECONDARY);
     g_signal_connect(rclick, "pressed", G_CALLBACK(on_panel_rclick), NULL);
@@ -312,7 +546,13 @@ PanelWindow *panel_window_new(GtkApplication *app, int panel_idx) {
     config_free(cfg);
 
     gtk_window_present(p->win);
-    log_info("panel started on edge=%d size=%d preset=%s", p->edge, p->size, p->preset);
+    panel_window_queue_content_resize(GTK_WIDGET(p->win));
+
+    if (p->autohide)
+        p->hide_timer = g_timeout_add(2000, dock_hide_timeout, p);
+
+    log_info("panel started on edge=%d size=%d preset=%s%s",
+        p->edge, p->size, p->preset, p->autohide ? " autohide" : "");
 
     return p;
 }
@@ -321,7 +561,6 @@ void panel_window_reload(PanelWindow *p) {
     const char *cfg_file = config_path("panel.toml");
     toml_table_t *cfg = config_load(cfg_file);
 
-    // find the correct panel config entry
     toml_table_t *panel_cfg = NULL;
     toml_array_t *panels_arr = config_array(cfg, "panels");
     if (panels_arr && p->panel_idx >= 0 && p->panel_idx < toml_array_nelem(panels_arr))
@@ -329,17 +568,31 @@ void panel_window_reload(PanelWindow *p) {
     else
         panel_cfg = config_table(cfg, "panel");
 
-    ObwlEdge new_edge = layer_edge_from_str(config_str(panel_cfg, "edge", "top"));
-    int new_size = (int)config_int(panel_cfg, "size", 32);
+    ObwlEdge new_edge    = layer_edge_from_str(config_str(panel_cfg, "edge", "top"));
+    int      new_size    = (int)config_int(panel_cfg, "size", 32);
+    bool     new_dock    = strcmp(config_str(panel_cfg, "mode", "panel"), "dock") == 0;
+    bool     new_autohide = config_bool(panel_cfg, "autohide", false);
     const char *new_preset = config_str(panel_cfg, "preset", "mac");
 
-    if (new_edge != p->edge || new_size != p->size) {
-        p->edge = new_edge;
-        p->size = new_size;
-        layer_window_set_edge(p->win, p->edge, p->size);
+    if (new_autohide != p->autohide) {
+        p->autohide = new_autohide;
+        if (p->autohide) {
+            gtk_layer_set_exclusive_zone(p->win, 0);
+            dock_schedule_hide(p);
+        } else {
+            if (p->hide_timer) { g_source_remove(p->hide_timer); p->hide_timer = 0; }
+            dock_set_hidden(p, false);
+            gtk_layer_auto_exclusive_zone_enable(p->win);
+        }
+    }
 
-        // update box orientations - when switching between top/bottom and
-        // left/right the inner boxes need to flip from horizontal to vertical
+    if (new_edge != p->edge || new_size != p->size || new_dock != p->dock_mode) {
+        p->edge      = new_edge;
+        p->size      = new_size;
+        p->dock_mode = new_dock;
+        apply_layer_geometry(p);
+
+        // inner boxes flip horizontal to vertical on side panels
         GtkOrientation new_orient =
             (p->edge == OBWL_EDGE_LEFT || p->edge == OBWL_EDGE_RIGHT)
                 ? GTK_ORIENTATION_VERTICAL
@@ -350,50 +603,114 @@ void panel_window_reload(PanelWindow *p) {
         gtk_orientable_set_orientation(GTK_ORIENTABLE(p->box_center), new_orient);
         gtk_orientable_set_orientation(GTK_ORIENTABLE(p->box_end),    new_orient);
 
-        // swap the edge CSS class too
         const char *edge_classes[] = {"top", "bottom", "left", "right"};
         for (int i = 0; i < 4; i++)
             gtk_widget_remove_css_class(GTK_WIDGET(p->win), edge_classes[i]);
         gtk_widget_add_css_class(GTK_WIDGET(p->win), edge_classes[p->edge]);
+
+        if (p->dock_mode)
+            gtk_widget_add_css_class(GTK_WIDGET(p->win), "dock");
+        else
+            gtk_widget_remove_css_class(GTK_WIDGET(p->win), "dock");
     }
 
     snprintf(p->preset, sizeof(p->preset), "%s", new_preset);
 
+    apply_font_size(p->win, (int)config_int(cfg, "font_size", 13));
+
     build_layout(p, cfg);
     config_free(cfg);
+    panel_window_queue_content_resize(GTK_WIDGET(p->win));
 
     log_info("panel reloaded");
 }
 
 void panel_window_free(PanelWindow *p) {
+    if (p->resize_idle_id)
+        g_source_remove(p->resize_idle_id);
+    if (p->hide_timer)
+        g_source_remove(p->hide_timer);
     gtk_window_destroy(p->win);
     g_free(p);
 }
 
-/* create all panels from the [[panels]] array in panel.toml.
- * falls back to a single panel from legacy [panel] if no array. */
-GPtrArray *panels_create_all(GtkApplication *app) {
-    GPtrArray *arr = g_ptr_array_new();
+/* the items-changed callback mutates the array main.c owns so keep a
+ * file-scope pointer. one primary instance means one panel set */
+static GtkApplication *g_panel_app = NULL;
+static GPtrArray      *g_panel_arr = NULL;
 
+// idx -1 encodes the single legacy panel
+static int panels_configured_count(void) {
     const char *cfg_file = config_path("panel.toml");
     toml_table_t *cfg = config_load(cfg_file);
     toml_array_t *panels_arr = config_array(cfg, "panels");
     int n = panels_arr ? toml_array_nelem(panels_arr) : 0;
     config_free(cfg);
+    return n;
+}
 
+static void panels_create_for_monitor(GtkApplication *app, GdkMonitor *monitor) {
+    int n = panels_configured_count();
     if (n > 0) {
-        for (int i = 0; i < n; i++) {
-            PanelWindow *pw = panel_window_new(app, i);
-            g_ptr_array_add(arr, pw);
-        }
+        for (int i = 0; i < n; i++)
+            g_ptr_array_add(g_panel_arr, panel_window_new(app, i, monitor));
     } else {
-        // legacy format: one panel from [panel] section
-        PanelWindow *pw = panel_window_new(app, -1);
-        g_ptr_array_add(arr, pw);
+        g_ptr_array_add(g_panel_arr, panel_window_new(app, -1, monitor));
+    }
+}
+
+// GTK4 4.12+ dropped monitor-added/removed so watch items-changed instead
+static void on_monitors_changed(GListModel *monitors,
+    guint pos, guint removed, guint added, gpointer data)
+{
+    (void)pos; (void)data;
+
+    if (removed > 0) {
+        guint i = 0;
+        while (i < g_panel_arr->len) {
+            PanelWindow *p = g_ptr_array_index(g_panel_arr, i);
+            bool still_here = false;
+            guint nm = g_list_model_get_n_items(monitors);
+            for (guint j = 0; j < nm; j++) {
+                GdkMonitor *m = GDK_MONITOR(g_list_model_get_item(monitors, j));
+                if (m == p->monitor) still_here = true;
+                g_object_unref(m);
+            }
+            if (!still_here) {
+                panel_window_free(p);
+                g_ptr_array_remove_index(g_panel_arr, i);  // does not advance i
+            } else {
+                i++;
+            }
+        }
     }
 
-    log_info("created %u panel(s)", arr->len);
-    return arr;
+    for (guint i = pos; i < pos + added; i++) {
+        GdkMonitor *mon = GDK_MONITOR(g_list_model_get_item(monitors, i));
+        panels_create_for_monitor(g_panel_app, mon);
+        g_object_unref(mon);
+    }
+}
+
+// build the [[panels]] set on every monitor
+GPtrArray *panels_create_all(GtkApplication *app) {
+    g_panel_app = app;
+    g_panel_arr = g_ptr_array_new();
+
+    GdkDisplay *display = gdk_display_get_default();
+    GListModel *monitors = gdk_display_get_monitors(display);
+
+    guint n = g_list_model_get_n_items(monitors);
+    for (guint i = 0; i < n; i++) {
+        GdkMonitor *mon = GDK_MONITOR(g_list_model_get_item(monitors, i));
+        panels_create_for_monitor(app, mon);
+        g_object_unref(mon);
+    }
+
+    g_signal_connect(monitors, "items-changed", G_CALLBACK(on_monitors_changed), NULL);
+
+    log_info("created %u panel(s) across %u monitor(s)", g_panel_arr->len, n);
+    return g_panel_arr;
 }
 
 void panels_reload_all(GPtrArray *panels) {

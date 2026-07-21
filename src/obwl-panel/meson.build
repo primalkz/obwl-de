@@ -1,14 +1,30 @@
-taskbar_proto_xml = wayland_protocols_dir / 'staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml'
+# same protocol the switcher uses; ext-foreign-toplevel-list has no activate
+# request so the taskbar could never focus windows through it
+taskbar_proto_xml = meson.project_source_root() / 'protocols' / 'wlr-foreign-toplevel-management-unstable-v1.xml'
 
-taskbar_proto_h = custom_target('ext-foreign-toplevel-list-v1-panel-header',
+taskbar_proto_h = custom_target('wlr-foreign-toplevel-panel-header',
   input: taskbar_proto_xml,
-  output: 'ext-foreign-toplevel-list-v1-client-protocol.h',
+  output: 'wlr-foreign-toplevel-management-unstable-v1-client-protocol.h',
   command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
 )
 
-taskbar_proto_c = custom_target('ext-foreign-toplevel-list-v1-panel-source',
+taskbar_proto_c = custom_target('wlr-foreign-toplevel-panel-source',
   input: taskbar_proto_xml,
-  output: 'ext-foreign-toplevel-list-v1-protocol.c',
+  output: 'wlr-foreign-toplevel-management-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+)
+
+ws_proto_xml = wayland_protocols_dir / 'staging/ext-workspace/ext-workspace-v1.xml'
+
+ws_proto_h = custom_target('ext-workspace-panel-header',
+  input: ws_proto_xml,
+  output: 'ext-workspace-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+)
+
+ws_proto_c = custom_target('ext-workspace-panel-source',
+  input: ws_proto_xml,
+  output: 'ext-workspace-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
 )
 
@@ -36,6 +52,8 @@ executable('obwl-panel',
   panel_src,
   taskbar_proto_h,
   taskbar_proto_c,
+  ws_proto_h,
+  ws_proto_c,
   dependencies: [dep_common, dep_m, dep_wayland_client],
   install: true,
 )

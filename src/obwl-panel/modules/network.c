@@ -1,48 +1,47 @@
 #include "../module.h"
-#include "../../common/config.h"
-#include "../../common/log.h"
+#include "../../common/ipc.h"
 
 #include <gio/gio.h>
 #include <string.h>
 
-/* network module integrated with NetworkManager.
- * clicking opens nm-connection-editor (GTK4, wayland-native).
- * icon + optional SSID updated every 15s via nmcli one-liner. */
+/* network status from NetworkManager signals, no polling. clicking opens
+ * the control center which has the real wifi UI */
 
+#define NM_BUS     "org.freedesktop.NetworkManager"
+#define NM_PATH    "/org/freedesktop/NetworkManager"
+#define NM_IFACE   NM_BUS
 #define NM_STATE_CONNECTED 70
 
 typedef struct {
-    GtkWidget *btn;
-    GtkWidget *icon;
-    GtkWidget *label;  // ssid label, may be hidden
-    GtkWidget *pop_status;
-    GtkWidget *pop_type;
-    guint      timer_id;
+    GtkWidget       *btn;
+    GtkWidget       *icon;
+    GDBusConnection *bus;
+    guint            state_sub;
+    GCancellable    *cancel;
 } NetworkData;
 
-static void read_network(NetworkData *d) {
-    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
-    if (!bus) {
-        gtk_image_set_from_icon_name(GTK_IMAGE(d->icon), "network-offline-symbolic");
-        return;
-    }
+static void apply_state(NetworkData *d, guint32 state, const char *ctype) {
+    bool connected = (state >= NM_STATE_CONNECTED);
+    bool is_wifi   = connected && ctype && strcmp(ctype, "802-11-wireless") == 0;
 
+    const char *icon;
+    if (!connected)      icon = "network-offline-symbolic";
+    else if (is_wifi)    icon = "network-wireless-signal-excellent-symbolic";
+    else                 icon = "network-wired-symbolic";
+    gtk_image_set_from_icon_name(GTK_IMAGE(d->icon), icon);
+}
+
+static void on_nm_props(GObject *src, GAsyncResult *res, gpointer data) {
+    NetworkData *d = data;
     GError *err = NULL;
-    GVariant *all = g_dbus_connection_call_sync(bus,
-        "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",
-        "org.freedesktop.DBus.Properties", "GetAll",
-        g_variant_new("(s)", "org.freedesktop.NetworkManager"),
-        G_VARIANT_TYPE("(a{sv})"), G_DBUS_CALL_FLAGS_NONE, 800, NULL, &err);
-    g_object_unref(bus);
-
-    if (err || !all) {
-        if (err) g_error_free(err);
-        gtk_image_set_from_icon_name(GTK_IMAGE(d->icon), "network-offline-symbolic");
+    GVariant *result = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
+    if (err || !result) { if (err) g_error_free(err); return; }
+    if (!d->cancel || g_cancellable_is_cancelled(d->cancel)) {
+        g_variant_unref(result);
         return;
     }
-
     GVariant *dict;
-    g_variant_get(all, "(@a{sv})", &dict);
+    g_variant_get(result, "(@a{sv})", &dict);
 
     guint32 state = 0;
     GVariant *sv = g_variant_lookup_value(dict, "State", NULL);
@@ -53,143 +52,94 @@ static void read_network(NetworkData *d) {
     if (ct && g_variant_is_of_type(ct, G_VARIANT_TYPE_STRING))
         ctype = g_variant_get_string(ct, NULL);
 
-    bool connected = (state >= NM_STATE_CONNECTED);
-    bool is_wifi   = connected && ctype && strcmp(ctype, "802-11-wireless") == 0;
+    apply_state(d, state, ctype);
 
-    const char *icon_name;
-    if (!connected)
-        icon_name = "network-offline-symbolic";
-    else if (is_wifi)
-        icon_name = "network-wireless-signal-excellent-symbolic";
-    else
-        icon_name = "network-wired-symbolic";
-
-    gtk_image_set_from_icon_name(GTK_IMAGE(d->icon), icon_name);
-
-    // update popover status labels if they exist
-    if (d->pop_status) {
-        gtk_label_set_text(GTK_LABEL(d->pop_status),
-            connected ? (is_wifi ? "Wi-Fi" : "Ethernet") : "Not connected");
-    }
-    if (d->pop_type) {
-        // get active connection id via nmcli for the SSID
-        char *ssid = NULL;
-        if (connected) {
-            g_spawn_command_line_sync(
-                "nmcli -t -f GENERAL.CONNECTION device show",
-                &ssid, NULL, NULL, NULL);
-        }
-        if (ssid) {
-            // nmcli output: "GENERAL.CONNECTION:MySSID\n..."
-            char *colon = strchr(ssid, ':');
-            char *newline = colon ? strchr(colon + 1, '\n') : NULL;
-            if (colon && newline) {
-                *newline = '\0';
-                gtk_label_set_text(GTK_LABEL(d->pop_type), colon + 1);
-            } else {
-                gtk_label_set_text(GTK_LABEL(d->pop_type), "");
-            }
-            g_free(ssid);
-        } else {
-            gtk_label_set_text(GTK_LABEL(d->pop_type), "");
-        }
-    }
-
-    if (ct) g_variant_unref(ct);
+    if (ct)   g_variant_unref(ct);
     g_variant_unref(dict);
-    g_variant_unref(all);
+    g_variant_unref(result);
 }
 
-static gboolean poll_network(gpointer data) {
-    read_network(data);
-    return G_SOURCE_CONTINUE;
+static void fetch_nm_state(NetworkData *d) {
+    if (!d->bus) return;
+    if (d->cancel && g_cancellable_is_cancelled(d->cancel)) return;
+    g_dbus_connection_call(d->bus,
+        NM_BUS, NM_PATH, "org.freedesktop.DBus.Properties", "GetAll",
+        g_variant_new("(s)", NM_IFACE),
+        G_VARIANT_TYPE("(a{sv})"), G_DBUS_CALL_FLAGS_NONE,
+        800, d->cancel, on_nm_props, d);
 }
 
-static void on_open_settings(GtkButton *btn, gpointer data) {
+static void on_state_changed(GDBusConnection *conn, const char *sender,
+    const char *path, const char *iface, const char *signal,
+    GVariant *params, gpointer data)
+{
+    (void)conn; (void)sender; (void)path; (void)iface; (void)signal;
+    NetworkData *d = data;
+    guint32 new_state = 0;
+    g_variant_get(params, "(uuu)", &new_state, NULL, NULL);
+    fetch_nm_state(d);
+}
+
+// the AP list lives in the control center so don't build it twice
+static void on_btn_clicked(GtkButton *btn, gpointer data) {
     (void)btn; (void)data;
-    g_spawn_command_line_async("nm-connection-editor", NULL);
+    ipc_call("org.obwl.Control", "/org/obwl/Control",
+        "org.obwl.Control", "Toggle", NULL);
+}
+
+static gboolean network_do_free(gpointer p) {
+    NetworkData *d = p;
+    if (d->bus) g_object_unref(d->bus);
+    g_free(d);
+    return G_SOURCE_REMOVE;
 }
 
 static void network_destroy(GtkWidget *w, gpointer data) {
     (void)w;
     NetworkData *d = data;
-    if (d && d->timer_id) g_source_remove(d->timer_id);
-    g_free(d);
+    if (!d) return;
+    if (d->cancel) {
+        g_cancellable_cancel(d->cancel);
+        g_object_unref(d->cancel);
+        d->cancel = NULL;
+    }
+    if (d->bus && d->state_sub)
+        g_dbus_connection_signal_unsubscribe(d->bus, d->state_sub);
+    g_idle_add_full(G_PRIORITY_LOW, network_do_free, d, NULL);
 }
 
 static GtkWidget *network_build(GtkOrientation orient, toml_table_t *opts) {
-    (void)opts;
+    (void)orient; (void)opts;
 
     NetworkData *d = g_new0(NetworkData, 1);
 
-    // outer: GtkMenuButton so clicking opens the wifi status popover
-    d->btn = gtk_menu_button_new();
+    d->btn = gtk_button_new();
     gtk_widget_add_css_class(d->btn, "panel-network");
     gtk_widget_add_css_class(d->btn, "flat");
+    gtk_widget_set_tooltip_text(d->btn, "Network (click for wifi settings)");
 
-    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
     d->icon = gtk_image_new_from_icon_name("network-offline-symbolic");
     gtk_image_set_pixel_size(GTK_IMAGE(d->icon), 16);
-    gtk_box_append(GTK_BOX(row), d->icon);
-    gtk_menu_button_set_child(GTK_MENU_BUTTON(d->btn), row);
+    gtk_button_set_child(GTK_BUTTON(d->btn), d->icon);
 
-    // popover content
-    GtkWidget *pop_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
-    gtk_widget_set_margin_start(pop_box, 14);
-    gtk_widget_set_margin_end(pop_box, 14);
-    gtk_widget_set_margin_top(pop_box, 12);
-    gtk_widget_set_margin_bottom(pop_box, 12);
-    gtk_widget_set_size_request(pop_box, 220, -1);
-
-    // header
-    GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    GtkWidget *net_icon = gtk_image_new_from_icon_name("network-wireless-symbolic");
-    gtk_image_set_pixel_size(GTK_IMAGE(net_icon), 18);
-    GtkWidget *hdr_lbl = gtk_label_new("Network");
-    gtk_widget_set_hexpand(hdr_lbl, true);
-    gtk_widget_set_halign(hdr_lbl, GTK_ALIGN_START);
-    gtk_widget_add_css_class(hdr_lbl, "heading");
-    gtk_box_append(GTK_BOX(hdr), net_icon);
-    gtk_box_append(GTK_BOX(hdr), hdr_lbl);
-    gtk_box_append(GTK_BOX(pop_box), hdr);
-
-    // status row
-    GtkWidget *status_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    d->pop_status = gtk_label_new("Checking...");
-    gtk_widget_add_css_class(d->pop_status, "dim-label");
-    gtk_widget_set_halign(d->pop_status, GTK_ALIGN_START);
-    gtk_box_append(GTK_BOX(status_row), d->pop_status);
-    gtk_box_append(GTK_BOX(pop_box), status_row);
-
-    // ssid / connection name
-    d->pop_type = gtk_label_new("");
-    gtk_widget_add_css_class(d->pop_type, "dim-label");
-    gtk_widget_set_halign(d->pop_type, GTK_ALIGN_START);
-    gtk_box_append(GTK_BOX(pop_box), d->pop_type);
-
-    gtk_box_append(GTK_BOX(pop_box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
-
-    // open nm-connection-editor
-    GtkWidget *settings_btn = gtk_button_new_with_label("Network Settings  →");
-    gtk_widget_add_css_class(settings_btn, "flat");
-    gtk_widget_set_halign(settings_btn, GTK_ALIGN_CENTER);
-    g_signal_connect(settings_btn, "clicked", G_CALLBACK(on_open_settings), NULL);
-    gtk_box_append(GTK_BOX(pop_box), settings_btn);
-
-    GtkPopover *popover = GTK_POPOVER(gtk_popover_new());
-    gtk_popover_set_has_arrow(popover, false);
-    gtk_popover_set_child(popover, pop_box);
-    gtk_menu_button_set_popover(GTK_MENU_BUTTON(d->btn), GTK_WIDGET(popover));
-
+    g_signal_connect(d->btn, "clicked", G_CALLBACK(on_btn_clicked), d);
     g_signal_connect(d->btn, "destroy", G_CALLBACK(network_destroy), d);
 
-    read_network(d);
-    d->timer_id = g_timeout_add_seconds(15, poll_network, d);
+    d->cancel = g_cancellable_new();
 
+    GError *err = NULL;
+    d->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &err);
+    if (err || !d->bus) { if (err) g_error_free(err); return d->btn; }
+
+    d->state_sub = g_dbus_connection_signal_subscribe(d->bus,
+        NM_BUS, NM_IFACE, "StateChanged", NM_PATH, NULL,
+        G_DBUS_SIGNAL_FLAGS_NONE, on_state_changed, d, NULL);
+
+    fetch_nm_state(d);
     return d->btn;
 }
 
 const ObwlModule module_network = {
-    .name  = "network",
-    .build = network_build,
+    .name    = "network",
+    .build   = network_build,
 };

@@ -6,13 +6,13 @@
 
 typedef struct PanelWindow PanelWindow;
 
-/* create a panel from a specific [[panels]] entry by index.
- * pass idx=-1 to fall back to legacy [panel] section. */
-PanelWindow *panel_window_new(GtkApplication *app, int panel_idx);
+/* build the [[panels]] entry at idx, or legacy [panel] when idx is -1.
+ * a non-NULL monitor pins the window to that output */
+PanelWindow *panel_window_new(GtkApplication *app, int panel_idx, GdkMonitor *monitor);
 void         panel_window_free(PanelWindow *panel);
 void         panel_window_reload(PanelWindow *panel);
+void         panel_window_queue_content_resize(GtkWidget *child);
 
-/* create all panels defined in panel.toml [[panels]] array.
- * returns a NULL-terminated GPtrArray - caller owns it. */
+// build every panel in panel.toml, caller owns the returned array
 GPtrArray   *panels_create_all(GtkApplication *app);
 void         panels_reload_all(GPtrArray *panels);

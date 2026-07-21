@@ -1,111 +1,126 @@
 #include "../module.h"
+#include "../panel-window.h"
 #include "../../common/config.h"
 #include "../../common/log.h"
 
-#include "ext-foreign-toplevel-list-v1-client-protocol.h"
+#include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
 #include <gdk/wayland/gdkwayland.h>
 #include <gio/gdesktopappinfo.h>
 #include <string.h>
-#include <math.h>
 
-/* taskbar module: pinned apps + active windows from foreign-toplevel-list-v1.
- *
- * design (like budgie icon-tasklist or cinnamon taskbar):
- * - pinned apps from ~/.config/obwl/taskbar.toml always visible
- * - running windows merged with pinned by matching app_id to desktop files
- * - non-pinned running apps shown at the end
- * - running indicator dot below the icon
- * - click: focus/raise the window or launch the pinned app
- * - hover: show window title tooltip (full screencopy preview planned separately)
- *
- * foreign-toplevel-list-v1 events give us: title, app_id, state changes, close. */
+/* taskbar: pinned apps plus the live window list. uses
+ * wlr-foreign-toplevel-management because the ext list-only protocol has no
+ * activate request. see the fd GSource below for how dispatch works */
 
-#define TASKBAR_ICON_SIZE 24
+#define TASKBAR_ICON_SIZE_DEFAULT 24
 #define MAX_PINNED 16
 
+typedef struct TaskbarData TaskbarData;
+
 typedef struct {
-    char            *app_id;  // e.g. "org.telegram.desktop"
-    char            *title;
-    bool             active;
-    bool             minimized;
-    struct ext_foreign_toplevel_handle_v1 *handle;
-    GtkWidget       *button;  // the icon button in the taskbar
+    char  *app_id;
+    char  *title;
+    bool   active;
+    struct zwlr_foreign_toplevel_handle_v1 *handle;
+    TaskbarData *d;  // backref so click handlers can reach the seat
 } TopLevel;
 
+struct TaskbarData {
+    GtkWidget      *box;
+    GtkOrientation  orient;
+    int             icon_size;
+    GList          *toplevels;
+
+    char           *pinned[MAX_PINNED];
+    int             n_pinned;
+
+    struct wl_display                        *display;
+    struct wl_registry                       *registry;
+    struct zwlr_foreign_toplevel_manager_v1  *manager;
+    struct wl_seat                           *seat;
+    GSource        *wl_src;  // fd-watching GSource, replaces poll timer
+    bool            needs_rebuild;
+};
+
+/* watches the Wayland fd at DEFAULT+1 so we drain the default queue right
+ * after GTK4's own source at DEFAULT (0) routes our events into it */
 typedef struct {
-    GtkWidget       *box;
-    GtkOrientation   orient;
-    GList           *toplevels;  // all running TopLevel entries
-    GList           *pinned;  // ordered list of pinned app_ids (char *)
+    GSource      base;
+    TaskbarData *d;
+    gpointer     fd_tag;
+} WlSource;
 
-    // wayland objects
-    struct wl_display *display;
-    struct wl_registry *registry;
-    struct ext_foreign_toplevel_list_v1 *toplevel_list;
-    GSource         *wl_src;
-} TaskbarData;
-
-// ── wayland source for glib main loop integration ──
-
-typedef struct { GSource base; TaskbarData *d; } WaylandSource;
-
-static gboolean wl_prepare(GSource *s, gint *timeout) {
-    (void)s; *timeout = -1; return false;
+static gboolean wl_source_prepare(GSource *s, gint *timeout) {
+    (void)s;
+    *timeout = -1;
+    return FALSE;
 }
-static gboolean wl_check(GSource *s) {
-    WaylandSource *ws = (WaylandSource *)s;
-    return wl_display_dispatch_pending(ws->d->display) > 0;
+
+static gboolean wl_source_check(GSource *s) {
+    WlSource *ws = (WlSource*)s;
+    GIOCondition cond = g_source_query_unix_fd(s, ws->fd_tag);
+    return (cond & (G_IO_IN | G_IO_ERR)) != 0;
 }
-static gboolean wl_dispatch(GSource *s, GSourceFunc cb, gpointer data) {
+
+static void rebuild_taskbar(TaskbarData *d);  // defined after protocol callbacks
+
+static gboolean wl_source_dispatch(GSource *s, GSourceFunc cb, gpointer data) {
     (void)cb; (void)data;
-    WaylandSource *ws = (WaylandSource *)s;
-    wl_display_dispatch(ws->d->display);
+    WlSource *ws = (WlSource*)s;
+    // GTK4 already read the bytes so just drain the queue
+    wl_display_dispatch_pending(ws->d->display);
+    wl_display_flush(ws->d->display);
+    if (ws->d->needs_rebuild)
+        rebuild_taskbar(ws->d);
     return G_SOURCE_CONTINUE;
 }
 
-// ── desktop file lookup ──
+static GSourceFuncs wl_source_funcs = {
+    .prepare  = wl_source_prepare,
+    .check    = wl_source_check,
+    .dispatch = wl_source_dispatch,
+};
 
 static GDesktopAppInfo *find_app_info(const char *app_id) {
-    if (!app_id) return NULL;
+    if (!app_id || !*app_id) return NULL;
 
-    // try direct match first
-    char *desktop_id = g_strdup_printf("%s.desktop", app_id);
-    GDesktopAppInfo *info = g_desktop_app_info_new(desktop_id);
-    g_free(desktop_id);
+    /* match the common id patterns directly. g_app_info_get_all() crashes on
+     * malformed .desktop files like wine extension entries with a bad Exec */
+    GDesktopAppInfo *info = NULL;
+
+    char *id = g_strdup_printf("%s.desktop", app_id);
+    info = g_desktop_app_info_new(id);
+    g_free(id);
     if (info) return info;
 
-    // try case-insensitive scan
-    GList *all = g_app_info_get_all();
-    GDesktopAppInfo *found = NULL;
-    for (GList *l = all; l && !found; l = l->next) {
-        GDesktopAppInfo *di = G_DESKTOP_APP_INFO(l->data);
-        const char *id = g_app_info_get_id(G_APP_INFO(di));
-        if (id) {
-            char *lower_id   = g_ascii_strdown(id, -1);
-            char *lower_app  = g_ascii_strdown(app_id, -1);
-            if (strstr(lower_id, lower_app))
-                found = g_object_ref(di);
-            g_free(lower_id);
-            g_free(lower_app);
-        }
+    const char *dot = strrchr(app_id, '.');
+    if (dot && dot[1]) {
+        char *short_id = g_strdup_printf("%s.desktop", dot + 1);
+        info = g_desktop_app_info_new(short_id);
+        g_free(short_id);
+        if (info) return info;
     }
-    g_list_free_full(all, g_object_unref);
-    return found;
+
+    char *lower = g_ascii_strdown(app_id, -1);
+    char *lower_id = g_strdup_printf("%s.desktop", lower);
+    info = g_desktop_app_info_new(lower_id);
+    g_free(lower_id);
+    g_free(lower);
+
+    return info;
 }
 
-// ── taskbar button builder ──
-
-static GtkWidget *make_taskbar_button(const char *app_id, const char *title,
-    bool running, bool active)
+static GtkWidget *make_icon_button(const char *app_id, const char *tooltip,
+    bool running, bool active, int icon_size)
 {
     GtkWidget *btn = gtk_button_new();
     gtk_widget_add_css_class(btn, "panel-taskbar-btn");
     gtk_widget_add_css_class(btn, "flat");
+    if (active) gtk_widget_add_css_class(btn, "active");
 
     GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
     gtk_widget_set_halign(col, GTK_ALIGN_CENTER);
 
-    // icon from desktop file, or generic fallback
     GDesktopAppInfo *info = find_app_info(app_id);
     GtkWidget *icon;
     if (info) {
@@ -115,11 +130,10 @@ static GtkWidget *make_taskbar_button(const char *app_id, const char *title,
     } else {
         icon = gtk_image_new_from_icon_name("application-x-executable-symbolic");
     }
-    gtk_image_set_pixel_size(GTK_IMAGE(icon), TASKBAR_ICON_SIZE);
+    gtk_image_set_pixel_size(GTK_IMAGE(icon), icon_size > 0 ? icon_size : TASKBAR_ICON_SIZE_DEFAULT);
     gtk_widget_set_halign(icon, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(col), icon);
 
-    // running indicator dot
     if (running) {
         GtkWidget *dot = gtk_label_new("•");
         gtk_widget_add_css_class(dot, "taskbar-dot");
@@ -129,150 +143,226 @@ static GtkWidget *make_taskbar_button(const char *app_id, const char *title,
     }
 
     gtk_button_set_child(GTK_BUTTON(btn), col);
-
-    // tooltip shows window title
-    if (title && *title)
-        gtk_widget_set_tooltip_text(btn, title);
-    else if (app_id)
+    if (tooltip && *tooltip)
+        gtk_widget_set_tooltip_text(btn, tooltip);
+    else if (app_id && *app_id)
         gtk_widget_set_tooltip_text(btn, app_id);
 
     return btn;
 }
 
-static void on_taskbar_btn_clicked(GtkButton *btn, gpointer data) {
+static void on_pinned_clicked(GtkButton *btn, gpointer data) {
     (void)btn;
-    TopLevel *t = data;
-    if (!t || !t->app_id) return;
-    /* ext-foreign-toplevel-list-v1 is read-only — no activate call.
-     * best effort: try to use xdg-activation or just bring to front
-     * via the panel's active window tracking. */
-    log_debug("taskbar click: %s", t->app_id);
+    const char *app_id = data;
+    GDesktopAppInfo *info = find_app_info(app_id);
+    if (info) {
+        g_app_info_launch(G_APP_INFO(info), NULL, NULL, NULL);
+        g_object_unref(info);
+    }
 }
 
-// ── foreign-toplevel-list-v1 event handlers ──
+static void on_window_clicked(GtkButton *btn, gpointer data) {
+    (void)btn;
+    TopLevel *t = data;
+    if (!t->d->seat) return;
+    // clicking the focused window minimizes it, anything else gets focus
+    if (t->active)
+        zwlr_foreign_toplevel_handle_v1_set_minimized(t->handle);
+    else
+        zwlr_foreign_toplevel_handle_v1_activate(t->handle, t->d->seat);
+    wl_display_flush(t->d->display);
+}
 
-static void toplevel_handle_title(void *data,
-    struct ext_foreign_toplevel_handle_v1 *handle, const char *title)
-{
-    (void)data;
-    // find the TopLevel for this handle in TaskbarData and update its button
-    // we store the TaskbarData on the wl_proxy user data
-    TaskbarData *d = wl_proxy_get_user_data((struct wl_proxy *)handle);
-    if (!d) return;
+static void free_app_id(gpointer data, GClosure *closure) {
+    (void)closure;
+    g_free(data);
+}
+
+// rebuild every button from the current toplevels and the pinned list
+static void rebuild_taskbar(TaskbarData *d) {
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(d->box)) != NULL)
+        gtk_box_remove(GTK_BOX(d->box), child);
+
+    GHashTable *running = g_hash_table_new(g_str_hash, g_str_equal);
     for (GList *l = d->toplevels; l; l = l->next) {
         TopLevel *t = l->data;
-        if (t->handle == handle) {
-            g_free(t->title);
-            t->title = g_strdup(title);
-            if (t->button)
-                gtk_widget_set_tooltip_text(t->button, title);
-            break;
-        }
+        if (t->app_id && *t->app_id)
+            g_hash_table_insert(running, t->app_id, t);
+    }
+
+    // pinned first; a pinned app with a live window focuses it, else launch
+    for (int i = 0; i < d->n_pinned; i++) {
+        TopLevel *t = g_hash_table_lookup(running, d->pinned[i]);
+        GtkWidget *btn = make_icon_button(d->pinned[i],
+            t ? (t->title ? t->title : d->pinned[i]) : NULL,
+            t != NULL, t && t->active, d->icon_size);
+        if (t)
+            g_signal_connect(btn, "clicked",
+                G_CALLBACK(on_window_clicked), t);
+        else
+            g_signal_connect_data(btn, "clicked",
+                G_CALLBACK(on_pinned_clicked), g_strdup(d->pinned[i]),
+                free_app_id, 0);
+        if (t) g_hash_table_remove(running, d->pinned[i]);
+        gtk_box_append(GTK_BOX(d->box), btn);
+    }
+
+    for (GList *l = d->toplevels; l; l = l->next) {
+        TopLevel *t = l->data;
+        if (!t->app_id || !g_hash_table_contains(running, t->app_id))
+            continue;
+        GtkWidget *btn = make_icon_button(t->app_id,
+            t->title ? t->title : t->app_id, true, t->active, d->icon_size);
+        g_signal_connect(btn, "clicked", G_CALLBACK(on_window_clicked), t);
+        gtk_box_append(GTK_BOX(d->box), btn);
+    }
+
+    g_hash_table_destroy(running);
+    d->needs_rebuild = false;
+
+    gtk_widget_queue_resize(d->box);
+    panel_window_queue_content_resize(d->box);
+}
+
+// wlr-foreign-toplevel callbacks
+
+static TopLevel *find_toplevel(TaskbarData *d,
+    struct zwlr_foreign_toplevel_handle_v1 *handle)
+{
+    for (GList *l = d->toplevels; l; l = l->next) {
+        TopLevel *t = l->data;
+        if (t->handle == handle) return t;
+    }
+    return NULL;
+}
+
+static void toplevel_handle_title(void *data,
+    struct zwlr_foreign_toplevel_handle_v1 *handle, const char *title)
+{
+    TopLevel *t = find_toplevel(data, handle);
+    if (t) {
+        g_free(t->title);
+        t->title = g_strdup(title);
     }
 }
 
 static void toplevel_handle_app_id(void *data,
-    struct ext_foreign_toplevel_handle_v1 *handle, const char *app_id)
+    struct zwlr_foreign_toplevel_handle_v1 *handle, const char *app_id)
 {
-    (void)data;
-    TaskbarData *d = wl_proxy_get_user_data((struct wl_proxy *)handle);
-    if (!d) return;
-    for (GList *l = d->toplevels; l; l = l->next) {
-        TopLevel *t = l->data;
-        if (t->handle == handle) {
-            g_free(t->app_id);
-            t->app_id = g_strdup(app_id);
-            break;
-        }
+    TopLevel *t = find_toplevel(data, handle);
+    if (t) {
+        g_free(t->app_id);
+        t->app_id = g_strdup(app_id);
     }
 }
 
+static void toplevel_handle_state(void *data,
+    struct zwlr_foreign_toplevel_handle_v1 *handle, struct wl_array *state)
+{
+    TopLevel *t = find_toplevel(data, handle);
+    if (!t) return;
+    bool was = t->active;
+    t->active = false;
+    uint32_t *s;
+    wl_array_for_each(s, state) {
+        if (*s == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_ACTIVATED)
+            t->active = true;
+    }
+    if (t->active != was)
+        t->d->needs_rebuild = true;
+}
+
 static void toplevel_handle_closed(void *data,
-    struct ext_foreign_toplevel_handle_v1 *handle)
+    struct zwlr_foreign_toplevel_handle_v1 *handle)
 {
     TaskbarData *d = data;
-    for (GList *l = d->toplevels; l; l = l->next) {
-        TopLevel *t = l->data;
-        if (t->handle == handle) {
-            if (t->button && gtk_widget_get_parent(t->button))
-                gtk_box_remove(GTK_BOX(d->box), t->button);
-            g_free(t->app_id);
-            g_free(t->title);
-            g_free(t);
-            d->toplevels = g_list_delete_link(d->toplevels, l);
-            ext_foreign_toplevel_handle_v1_destroy(handle);
-            break;
-        }
+    TopLevel *t = find_toplevel(d, handle);
+    if (t) {
+        d->toplevels = g_list_remove(d->toplevels, t);
+        g_free(t->app_id);
+        g_free(t->title);
+        g_free(t);
+        zwlr_foreign_toplevel_handle_v1_destroy(handle);
+        d->needs_rebuild = true;
     }
 }
 
 static void toplevel_handle_done(void *data,
-    struct ext_foreign_toplevel_handle_v1 *handle)
+    struct zwlr_foreign_toplevel_handle_v1 *handle)
 {
     TaskbarData *d = data;
-    for (GList *l = d->toplevels; l; l = l->next) {
-        TopLevel *t = l->data;
-        if (t->handle == handle && !t->button) {
-            // first done: create the button
-            t->button = make_taskbar_button(t->app_id, t->title,
-                true, t->active);
-            g_object_set_data(G_OBJECT(t->button), "toplevel", t);
-            g_object_set_data(G_OBJECT(t->button), "taskbar", d);
-
-            /* ext-foreign-toplevel-list-v1 is read-only (no activate method).
-             * window activation requires wlr-foreign-toplevel-management-unstable-v1
-             * or xdg-activation-v1. for now clicking focuses via wmctrl fallback. */
-            g_signal_connect(t->button, "clicked",
-                G_CALLBACK(on_taskbar_btn_clicked), t);
-
-            gtk_box_append(GTK_BOX(d->box), t->button);
-        }
-    }
+    (void)handle;
+    d->needs_rebuild = true;
 }
 
-static const struct ext_foreign_toplevel_handle_v1_listener handle_listener = {
-    .title    = toplevel_handle_title,
-    .app_id   = toplevel_handle_app_id,
-    .closed   = toplevel_handle_closed,
-    .done     = toplevel_handle_done,
+static void toplevel_handle_output_enter(void *data,
+    struct zwlr_foreign_toplevel_handle_v1 *handle, struct wl_output *output)
+{
+    (void)data; (void)handle; (void)output;
+}
+
+static void toplevel_handle_output_leave(void *data,
+    struct zwlr_foreign_toplevel_handle_v1 *handle, struct wl_output *output)
+{
+    (void)data; (void)handle; (void)output;
+}
+
+static void toplevel_handle_parent(void *data,
+    struct zwlr_foreign_toplevel_handle_v1 *handle,
+    struct zwlr_foreign_toplevel_handle_v1 *parent)
+{
+    (void)data; (void)handle; (void)parent;
+}
+
+// a NULL slot aborts on the first such event
+static const struct zwlr_foreign_toplevel_handle_v1_listener handle_listener = {
+    .title        = toplevel_handle_title,
+    .app_id       = toplevel_handle_app_id,
+    .output_enter = toplevel_handle_output_enter,
+    .output_leave = toplevel_handle_output_leave,
+    .state        = toplevel_handle_state,
+    .done         = toplevel_handle_done,
+    .closed       = toplevel_handle_closed,
+    .parent       = toplevel_handle_parent,
 };
 
-static void list_toplevel(void *data,
-    struct ext_foreign_toplevel_list_v1 *list,
-    struct ext_foreign_toplevel_handle_v1 *handle)
+static void on_manager_toplevel(void *data,
+    struct zwlr_foreign_toplevel_manager_v1 *mgr,
+    struct zwlr_foreign_toplevel_handle_v1 *handle)
 {
-    (void)list;
+    (void)mgr;
     TaskbarData *d = data;
-
     TopLevel *t = g_new0(TopLevel, 1);
     t->handle = handle;
-    t->app_id = NULL;
-    t->title  = NULL;
+    t->d = d;
     d->toplevels = g_list_append(d->toplevels, t);
-
-    // store d so handle events can find it back
-    wl_proxy_set_user_data((struct wl_proxy *)handle, d);
-    ext_foreign_toplevel_handle_v1_add_listener(handle, &handle_listener, d);
+    zwlr_foreign_toplevel_handle_v1_add_listener(handle, &handle_listener, d);
 }
 
-static void list_finished(void *data, struct ext_foreign_toplevel_list_v1 *list) {
-    (void)data; (void)list;
+static void on_manager_finished(void *data,
+    struct zwlr_foreign_toplevel_manager_v1 *mgr)
+{
+    (void)data; (void)mgr;
 }
 
-static const struct ext_foreign_toplevel_list_v1_listener list_listener = {
-    .toplevel = list_toplevel,
-    .finished = list_finished,
+static const struct zwlr_foreign_toplevel_manager_v1_listener manager_listener = {
+    .toplevel = on_manager_toplevel,
+    .finished = on_manager_finished,
 };
 
 static void on_registry_global(void *data, struct wl_registry *reg,
     uint32_t name, const char *interface, uint32_t version)
 {
     TaskbarData *d = data;
-    if (strcmp(interface, ext_foreign_toplevel_list_v1_interface.name) == 0) {
-        d->toplevel_list = wl_registry_bind(reg, name,
-            &ext_foreign_toplevel_list_v1_interface, MIN(version, 1u));
-        ext_foreign_toplevel_list_v1_add_listener(d->toplevel_list,
-            &list_listener, d);
+    if (strcmp(interface, zwlr_foreign_toplevel_manager_v1_interface.name) == 0) {
+        d->manager = wl_registry_bind(reg, name,
+            &zwlr_foreign_toplevel_manager_v1_interface, MIN(version, 3u));
+        zwlr_foreign_toplevel_manager_v1_add_listener(d->manager,
+            &manager_listener, d);
+    } else if (strcmp(interface, "wl_seat") == 0 && !d->seat) {
+        d->seat = wl_registry_bind(reg, name, &wl_seat_interface,
+            MIN(version, 4u));
     }
 }
 
@@ -285,75 +375,88 @@ static const struct wl_registry_listener registry_listener = {
     .global_remove = on_registry_remove,
 };
 
-// ── module entry point ──
+static void taskbar_data_free(TaskbarData *d) {
+    if (d->wl_src) {
+        g_source_destroy(d->wl_src);
+        g_source_unref(d->wl_src);
+    }
+    // destroying these mid-session races the server into a fatal error
+    if (d->manager)  zwlr_foreign_toplevel_manager_v1_stop(d->manager);
+    for (GList *l = d->toplevels; l; l = l->next) {
+        TopLevel *t = l->data;
+        if (t->handle) zwlr_foreign_toplevel_handle_v1_destroy(t->handle);
+        g_free(t->app_id);
+        g_free(t->title);
+        g_free(t);
+    }
+    g_list_free(d->toplevels);
+    for (int i = 0; i < d->n_pinned; i++)
+        g_free(d->pinned[i]);
+    g_free(d);
+}
+
+static void taskbar_destroy(GtkWidget *widget) {
+    TaskbarData *d = g_object_get_data(G_OBJECT(widget), "taskbar-data");
+    if (d) taskbar_data_free(d);
+}
 
 static GtkWidget *taskbar_build(GtkOrientation orient, toml_table_t *opts) {
-    (void)opts;
-
     TaskbarData *d = g_new0(TaskbarData, 1);
-    d->orient = orient;
-    d->box = gtk_box_new(orient, 4);
+    d->orient    = orient;
+    d->icon_size = (int)config_int(opts, "icon_size", TASKBAR_ICON_SIZE_DEFAULT);
+    d->box = gtk_box_new(orient, d->icon_size > 32 ? 8 : 4);
     gtk_widget_add_css_class(d->box, "panel-taskbar");
 
-    // load pinned apps from taskbar.toml
     toml_table_t *cfg = config_load(config_path("taskbar.toml"));
     toml_array_t *pinned_arr = config_array(cfg, "pinned");
     if (pinned_arr) {
         int n = toml_array_nelem(pinned_arr);
         for (int i = 0; i < n && i < MAX_PINNED; i++) {
             toml_datum_t app = toml_string_at(pinned_arr, i);
-            if (app.ok) {
-                d->pinned = g_list_append(d->pinned, app.u.s);
-                // add pinned button (not running yet)
-                GtkWidget *btn = make_taskbar_button(app.u.s, NULL, false, false);
-                g_object_set_data_full(G_OBJECT(btn), "pinned-app",
-                    g_strdup(app.u.s), g_free);
-                gtk_box_append(GTK_BOX(d->box), btn);
-            }
+            if (app.ok) d->pinned[d->n_pinned++] = app.u.s;
         }
     }
     config_free(cfg);
 
-    /* connect to the Wayland display to use foreign-toplevel-list protocol.
-     * we get it from the running GTK4 Wayland session. */
+    g_object_set_data(G_OBJECT(d->box), "taskbar-data", d);
+
     GdkDisplay *gdk_display = gdk_display_get_default();
     if (!GDK_IS_WAYLAND_DISPLAY(gdk_display)) {
-        log_warn("taskbar: not a wayland display, no window list");
-        goto done;
+        log_warn("taskbar: not a wayland display");
+        goto show_pinned;
     }
 
     d->display = gdk_wayland_display_get_wl_display(gdk_display);
-    if (!d->display) { log_warn("taskbar: no wl_display"); goto done; }
+    if (!d->display) { log_warn("taskbar: no wl_display"); goto show_pinned; }
 
     d->registry = wl_display_get_registry(d->display);
     wl_registry_add_listener(d->registry, &registry_listener, d);
-    wl_display_roundtrip(d->display);
-
-    if (!d->toplevel_list) {
-        log_warn("taskbar: compositor doesn't support ext-foreign-toplevel-list-v1");
-        goto done;
-    }
-
-    // integrate the wayland fd into glib event loop
-    static GSourceFuncs wl_funcs = {
-        .prepare  = wl_prepare,
-        .check    = wl_check,
-        .dispatch = wl_dispatch,
-    };
-    WaylandSource *ws = (WaylandSource *)g_source_new(&wl_funcs, sizeof(WaylandSource));
-    ws->d = d;
-    g_source_add_unix_fd(&ws->base,
-        wl_display_get_fd(d->display), G_IO_IN | G_IO_ERR);
-    g_source_attach(&ws->base, NULL);
-    d->wl_src = &ws->base;
+    /* flush and let GTK4's source read the reply. never roundtrip here, it
+     * reads the fd GTK4 also manages and corrupts the heap (SIGABRT) when two
+     * panel windows init at once */
     wl_display_flush(d->display);
 
-done:
-    g_object_set_data_full(G_OBJECT(d->box), "taskbar-data", d, g_free);
+    /* DEFAULT+1 so GTK4 reads the fd first and we drain what it routed.
+     * fires the moment the compositor sends anything, no poll interval */
+    WlSource *wsrc = (WlSource*)g_source_new(&wl_source_funcs, sizeof(WlSource));
+    wsrc->d = d;
+    wsrc->fd_tag = g_source_add_unix_fd(&wsrc->base,
+        wl_display_get_fd(d->display),
+        G_IO_IN | G_IO_ERR);
+    /* must stay at DEFAULT: GTK4 registers first and routes to the default
+     * queue, we dispatch second and drain it. at DEFAULT+1 GLib drops the fd
+     * from the poll once GTK4's source is ready so it would never fire */
+    g_source_set_priority(&wsrc->base, G_PRIORITY_DEFAULT);
+    g_source_attach(&wsrc->base, NULL);
+    d->wl_src = &wsrc->base;
+
+show_pinned:
+    rebuild_taskbar(d);
     return d->box;
 }
 
 const ObwlModule module_taskbar = {
-    .name  = "taskbar",
-    .build = taskbar_build,
+    .name    = "taskbar",
+    .build   = taskbar_build,
+    .destroy = taskbar_destroy,
 };

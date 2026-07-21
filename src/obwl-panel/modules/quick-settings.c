@@ -1,14 +1,8 @@
 #include "../module.h"
 #include "../../common/ipc.h"
 
-/* quick-settings panel button.
- *
- * this module is intentionally minimal — just a button icon.
- * clicking it calls org.obwl.Control.Toggle via DBus, which shows/hides
- * the obwl-control overlay window (wifi + bluetooth + audio + actions).
- *
- * keeping this decoupled means: a crash in obwl-control does not affect
- * the panel, and the control center can be updated independently. */
+/* just a button. it calls org.obwl.Control.Toggle over DBus so a crash in
+ * obwl-control can't take the panel down with it */
 
 static void on_qs_clicked(GtkButton *btn, gpointer data) {
     (void)btn; (void)data;
