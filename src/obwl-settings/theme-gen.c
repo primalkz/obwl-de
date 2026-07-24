@@ -32,16 +32,12 @@ static GdkRGBA clamp_rgb(GdkRGBA c) {
                      CLAMP(c.blue,0,1), 1};
 }
 
-/* from labwc-theme(5): window.button.hover.bg.color is IGNORED when a hover
- * SVG file exists (close_hover-active.svg etc.). the hover background must
- * therefore live inside the SVG itself.
- * we embed a rounded-rect fill using BTNCOLOR + fill-opacity so the hover
- * bg remains theme-adaptive without any hardcoded colors.
+/* labwc-theme(5): window.button.hover.bg.color is ignored when a hover SVG
+ * exists so the bg has to live in the SVG. a rounded rect filled with
+ * BTNCOLOR keeps it theme adaptive.
  *
- * button size: 20x20. SVG viewBox 24x24, so render scale = 0.833.
- * stroke-width 1.9 in viewBox -> 1.58px rendered = clearly visible.
- * stroke-width 2.4 in hover -> 2.0px rendered = solid, legible at any DPI.
- * opacity 0.65 at rest (was 0.50 - too faint at 20px render size). */
+ * 20x20 render from a 24 viewBox so scale is 0.833. stroke 1.9 lands at
+ * 1.58px and 2.4 on hover lands at 2.0px which holds up at any DPI */
 
 static void write_svg(const char *dir, const char *name, const char *svg) {
     char path[600];
@@ -53,7 +49,6 @@ static void write_svg(const char *dir, const char *name, const char *svg) {
 static void write_button_svgs(const char *theme_dir, const char *color) {
     char buf[1536];
 
-    // close: X spanning (8,8)-(16,16) = 8 viewBox units = 6.67px at 20px render
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
         "<g stroke='%s' stroke-width='1.9' stroke-linecap='round' fill='none' opacity='0.65'>"
@@ -62,7 +57,6 @@ static void write_button_svgs(const char *theme_dir, const char *color) {
         "</g></svg>", color);
     write_svg(theme_dir, "close.svg", buf);
 
-    // hover: rounded rect bg (14%% of BTNCOLOR) + full-weight X
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
         "<rect x='1' y='1' width='22' height='22' rx='5'"
@@ -73,7 +67,6 @@ static void write_button_svgs(const char *theme_dir, const char *color) {
         "</g></svg>", color, color);
     write_svg(theme_dir, "close_hover-active.svg", buf);
 
-    // maximize: two opposing L-shapes = "expand outward" gesture
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
         "<g stroke='%s' stroke-width='1.9' stroke-linecap='round'"
@@ -94,7 +87,6 @@ static void write_button_svgs(const char *theme_dir, const char *color) {
         "</g></svg>", color, color);
     write_svg(theme_dir, "max_hover-active.svg", buf);
 
-    // iconify: 8px dash centered at y=12
     snprintf(buf, sizeof(buf),
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
         "<line x1='8' y1='12' x2='16' y2='12'"
@@ -124,18 +116,21 @@ void generate_labwc_theme(void) {
     if (gtk_style_context_lookup_color(ctx, "theme_bg_color",          &tmp)) bg   = tmp;
     if (gtk_style_context_lookup_color(ctx, "theme_fg_color",          &tmp)) fg   = tmp;
     if (gtk_style_context_lookup_color(ctx, "theme_selected_bg_color", &tmp)) sel  = tmp;
-    if (gtk_style_context_lookup_color(ctx, "borders",                 &tmp)) bord = tmp;
     G_GNUC_END_IGNORE_DEPRECATIONS
     gtk_window_destroy(GTK_WINDOW(dummy));
 
     bool is_dark = lum(&fg) > lum(&bg);
     GdkRGBA white = {1,1,1,1}, black = {0,0,0,1};
+
+    // derive the border from bg. @borders is white on plenty of dark themes
+    // since it doubles as the input focus ring
+    bord = is_dark ? clamp_rgb(mix(bg, white, 0.22))
+                   : clamp_rgb(mix(bg, black, 0.18));
     GdkRGBA tb_active = is_dark ? clamp_rgb(mix(bg,white,0.08)) : clamp_rgb(mix(bg,black,0.06));
     GdkRGBA tb_dim    = is_dark ? clamp_rgb(mix(bg,black,0.10)) : clamp_rgb(mix(bg,black,0.02));
     GdkRGBA menu_bg   = is_dark ? clamp_rgb(mix(bg,white,0.04)) : clamp_rgb(mix(bg,black,0.02));
     GdkRGBA shadow    = {0,0,0, is_dark ? 0.50 : 0.18};
     GdkRGBA sel_fg    = lum(&sel) > 0.4 ? black : white;
-    // button hover: very subtle alpha overlay, no color
     GdkRGBA btn_hover = {fg.red, fg.green, fg.blue, 0.10};
 
     char s_tb[8], s_tb_dim[8], s_bord[8], s_sel[8], s_sel_fg[8];
@@ -146,6 +141,8 @@ void generate_labwc_theme(void) {
 
     toml_table_t *tcfg = config_load(config_path("theme.toml"));
     int radius = (int)config_int(config_table(tcfg, "geometry"), "radius", 8);
+    // menus take a border but no radius so that's the only knob
+    int menu_border = (int)config_int(config_table(tcfg, "menu"), "border_width", 0);
     config_free(tcfg);
 
     const char *home = getenv("HOME") ?: "/tmp";
@@ -163,8 +160,6 @@ void generate_labwc_theme(void) {
 
     fputs("# auto-generated - matches GTK theme\n\n", f);
     fprintf(f, "border.width: 1\n"
-               // padding.width=10: 10px from edge to button cluster
-               // padding.height=5: button(16) + 10 vert = 26px - slim like Arc/Linear
                "window.titlebar.padding.width:  10\n"
                "window.titlebar.padding.height: 5\n"
                "window.active.border.color:   %s\n"
@@ -175,9 +170,8 @@ void generate_labwc_theme(void) {
                "window.inactive.title.bg.color: %s\n\n", s_tb, s_tb_dim);
     fprintf(f, "window.active.label.text.color:   %s\n"
                "window.inactive.label.text.color: %s\n"
-               "window.label.text.justify: center\n\n", s_fg, s_bord);
-    /* 20x20: scale factor 0.833 from 24 viewBox gives ~1.6px strokes rendered.
-     * hover bg in themerc is ignored when SVG hover files exist (man labwc-theme). */
+               "window.label.text.justify: center\n\n", s_fg, s_fg);
+    // 0.833 from a 24 viewBox gives ~1.6px strokes at 20x20
     fprintf(f, "window.button.width:  20\n"
                "window.button.height: 20\n"
                "window.button.spacing: 6\n"
@@ -185,29 +179,21 @@ void generate_labwc_theme(void) {
                "window.button.hover.bg.corner-radius: 0\n"
                "window.active.button.unpressed.image.color:   %s\n"
                "window.inactive.button.unpressed.image.color: %s\n\n",
-               s_btn_hover, s_fg, s_bord);
-    // active shadow: deep enough to visually lift off desktop surface
-    // inactive: barely whispers - primary focus cue is brightness difference
+               s_btn_hover, s_fg);
     fprintf(f, "window.active.shadow.size:   48\n"
                "window.inactive.shadow.size: 18\n"
                "window.active.shadow.color:   %s\n"
                "window.inactive.shadow.color: #00000018\n\n", s_shadow);
-    /* menu design notes (from screenshot analysis):
-     * - separator.padding.width indents the line from both sides so it
-     *   doesn't span full width - keeps it looking like a soft divider
-     * - padding.x=20 gives the icon column room without text crowding
-     * - padding.y=9 makes rows comfortable to click
-     * - active selection: neutral dark overlay instead of GTK accent color,
-     *   so the menu doesn't depend on the theme's accent hue */
+    // separator padding indents the line so it reads as a soft divider
+    // active selection is a neutral overlay not the accent color so the
+    // menu doesn't inherit the theme hue
     char s_sel_neutral[10];
     snprintf(s_sel_neutral, sizeof(s_sel_neutral), "%s",
         is_dark ? "#404040" : "#e0e0e0");  // neutral selection, theme-independent
     char s_sel_neutral_fg[8];
     snprintf(s_sel_neutral_fg, sizeof(s_sel_neutral_fg), "%s", s_fg);
 
-    /* border.width=0: the shadow alone provides visual separation.
-     * a 1px border on a sharp rectangular menu looks harsh. */
-    fprintf(f, "menu.border.width: 0\n"
+    fprintf(f, "menu.border.width: %d\n"
                "menu.border.color: %s\n"
                "menu.items.bg.color:           %s\n"
                "menu.items.text.color:         %s\n"
@@ -224,7 +210,7 @@ void generate_labwc_theme(void) {
                "menu.title.text.justify: left\n"
                "menu.width.min: 230\n"
                "menu.width.max: 400\n\n",
-               s_bord, s_menu_bg, s_fg,
+               menu_border, s_bord, s_menu_bg, s_fg,
                s_sel_neutral, s_sel_neutral_fg,
                s_bord, s_menu_bg, s_bord);
     fprintf(f, "osd.bg.color:     %s\n"
@@ -233,7 +219,6 @@ void generate_labwc_theme(void) {
                "osd.label.text.color: %s\n", s_tb, s_bord, s_fg);
     fclose(f);
 
-    // patch rc.xml: theme name + cornerRadius
     char rc_path[512];
     snprintf(rc_path, sizeof(rc_path), "%s/.config/labwc/rc.xml", home);
     char *rc = NULL;
@@ -260,7 +245,6 @@ void generate_labwc_theme(void) {
                 g_string_insert(out, s, cr_new);
             }
         }
-        // also sync <icon> to the current GTK icon theme so menu icons work
         char *icon_theme_name = NULL;
         g_object_get(gtk_settings_get_default(),
             "gtk-icon-theme-name", &icon_theme_name, NULL);
