@@ -9,7 +9,6 @@
 toml_table_t *config_load(const char *path) {
     FILE *f = fopen(path, "r");
     if (!f) {
-        // not finding a config is normal on first run
         log_debug("config file not found: %s", path);
         return NULL;
     }
@@ -36,9 +35,8 @@ const char *config_str(toml_table_t *tbl, const char *key, const char *def) {
     if (!tbl) return def;
     toml_datum_t d = toml_string_in(tbl, key);
     if (!d.ok) return def;
-    // tomlc99 returns a malloc'd string for string values
-    // we stash it in a static ring buffer so callers don't have to free it
-    // this is fine because config values are typically read at startup
+    // tomlc99 malloc's string values so stash them in a static ring and let
+    // callers skip the free. values are read at startup mostly
     static char bufs[8][256];
     static int idx = 0;
     snprintf(bufs[idx % 8], 256, "%s", d.u.s);
@@ -61,7 +59,15 @@ double config_float(toml_table_t *tbl, const char *key, double def) {
 bool config_bool(toml_table_t *tbl, const char *key, bool def) {
     if (!tbl) return def;
     toml_datum_t d = toml_bool_in(tbl, key);
-    return d.ok ? (bool)d.u.b : def;
+    if (d.ok) return (bool)d.u.b;
+    // the settings writer emits bools as quoted strings
+    toml_datum_t s = toml_string_in(tbl, key);
+    if (s.ok) {
+        bool v = strcmp(s.u.s, "true") == 0;
+        free(s.u.s);
+        return v;
+    }
+    return def;
 }
 
 toml_table_t *config_table(toml_table_t *tbl, const char *key) {

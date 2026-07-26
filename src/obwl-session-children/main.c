@@ -12,14 +12,13 @@
 #include "../common/log.h"
 #include "supervise.h"
 
-/* obwl-session-children - runs inside the labwc session.
- * spawns and supervises all the DE daemons, then runs XDG autostart entries.
- * exits when SIGTERM arrives (sent by labwc -S when the compositor exits). */
+/* spawns and supervises the daemons then runs XDG autostart. exits on the
+ * SIGTERM labwc -S sends when the compositor goes down */
 
 static GMainLoop *g_loop = NULL;
 
-static void run_autostart(void) {
-    // scan ~/.config/autostart and /etc/xdg/autostart for .desktop files
+static gboolean run_autostart(gpointer data) {
+    (void)data;
     const char *dirs[3];
     char user_dir[512];
     const char *home = getenv("HOME") ?: "/tmp";
@@ -42,7 +41,6 @@ static void run_autostart(void) {
             GDesktopAppInfo *info = g_desktop_app_info_new_from_filename(path);
             if (!info) continue;
 
-            // skip if marked hidden or NoDisplay
             if (g_desktop_app_info_get_is_hidden(info)
                 || g_desktop_app_info_get_nodisplay(info))
             {
@@ -50,7 +48,6 @@ static void run_autostart(void) {
                 continue;
             }
 
-            // respect OnlyShowIn/NotShowIn
             const char *only = g_desktop_app_info_get_string(info, "OnlyShowIn");
             if (only && strstr(only, "obwl") == NULL
                 && strstr(only, "wlroots") == NULL)
@@ -79,6 +76,7 @@ static void run_autostart(void) {
 
         closedir(dp);
     }
+    return G_SOURCE_REMOVE;
 }
 
 static gboolean on_sigterm(gpointer data) {
@@ -105,15 +103,29 @@ int main(int argc, char *argv[]) {
             .respawn = true,
         },
         {
-            // launcher is a persistent singleton - panel buttons talk to it via DBus
+            // singleton, panel buttons talk to it over DBus
             .name    = "launcher",
             .argv    = {"obwl-launcher", NULL},
             .respawn = true,
         },
         {
-            // control center - wifi/bt/audio overlay, toggle via DBus
             .name    = "control",
             .argv    = {"obwl-control", NULL},
+            .respawn = true,
+        },
+        {
+            .name    = "switcher",
+            .argv    = {"obwl-switcher", NULL},
+            .respawn = true,
+        },
+        {
+            .name    = "cal",
+            .argv    = {"obwl-cal", NULL},
+            .respawn = true,
+        },
+        {
+            .name    = "desktop",
+            .argv    = {"obwl-desktop", NULL},
             .respawn = true,
         },
         {
@@ -146,8 +158,7 @@ int main(int argc, char *argv[]) {
     log_info("starting DE components");
     supervise_start(children, G_N_ELEMENTS(children));
 
-    // give the daemons a moment to come up before running autostart
-    g_timeout_add(500, (GSourceFunc)run_autostart, NULL);
+    g_timeout_add(500, run_autostart, NULL);
 
     g_main_loop_run(g_loop);
 

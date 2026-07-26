@@ -12,7 +12,7 @@
 #include "common/config.h"
 #include "common/ipc.h"
 
-// one background window per monitor
+// one window per monitor
 typedef struct {
     GdkMonitor *monitor;
     GtkWindow  *win;
@@ -24,19 +24,16 @@ static char    g_image_path[1024] = "";
 static char    g_mode[32]   = "fill";  // fill | fit | center | tile | gradient
 static GDBusConnection *g_bus = NULL;
 
-// --- picture helpers ---
 
 static GtkContentFit mode_to_fit(const char *mode) {
     if (strcmp(mode, "fit")    == 0) return GTK_CONTENT_FIT_CONTAIN;
     if (strcmp(mode, "center") == 0) return GTK_CONTENT_FIT_SCALE_DOWN;
     if (strcmp(mode, "tile")   == 0) return GTK_CONTENT_FIT_FILL;  // tile is done via CSS
-    // default is fill
     return GTK_CONTENT_FIT_COVER;
 }
 
 static void update_wallpaper_on_output(WallpaperOutput *out) {
     if (!g_image_path[0]) {
-        // no image set - show a plain color from theme
         gtk_picture_set_paintable(GTK_PICTURE(out->picture), NULL);
         return;
     }
@@ -53,7 +50,6 @@ static void update_all(void) {
     }
 }
 
-// --- output management ---
 
 static void on_wallpaper_realize(GtkWidget *widget, gpointer data);  // forward decl
 
@@ -61,7 +57,6 @@ static WallpaperOutput *output_new(GdkMonitor *monitor) {
     WallpaperOutput *out = g_new0(WallpaperOutput, 1);
     out->monitor = monitor;
 
-    // windows without a GtkApplication still work fine for background surfaces
     out->win = GTK_WINDOW(gtk_window_new());
     gtk_window_set_decorated(out->win, false);
 
@@ -71,19 +66,16 @@ static WallpaperOutput *output_new(GdkMonitor *monitor) {
     gtk_layer_set_monitor(out->win, monitor);
     gtk_layer_set_exclusive_zone(out->win, -1);
     gtk_layer_set_keyboard_mode(out->win, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
-    // anchor to all edges so we stretch full screen
     gtk_layer_set_anchor(out->win, GTK_LAYER_SHELL_EDGE_TOP,    true);
     gtk_layer_set_anchor(out->win, GTK_LAYER_SHELL_EDGE_BOTTOM, true);
     gtk_layer_set_anchor(out->win, GTK_LAYER_SHELL_EDGE_LEFT,   true);
     gtk_layer_set_anchor(out->win, GTK_LAYER_SHELL_EDGE_RIGHT,  true);
 
-    // gtkPicture renders via NGL (GPU) - not a cairo draw area
     out->picture = gtk_picture_new();
     gtk_picture_set_can_shrink(GTK_PICTURE(out->picture), true);
     gtk_widget_add_css_class(out->picture, "wallpaper");
     gtk_window_set_child(out->win, out->picture);
 
-    // dark fallback background so we don't see a white flash
     GtkCssProvider *css = gtk_css_provider_new();
     gtk_css_provider_load_from_string(css,
         "window.background { background-color: #1a1a1a; }"
@@ -116,23 +108,21 @@ static void on_wallpaper_realize(GtkWidget *widget, gpointer data) {
     (void)data;
     GdkSurface *surf = gtk_native_get_surface(GTK_NATIVE(widget));
     if (!surf) return;
-    // empty region = no pointer input captured = right-click passes to labwc root menu
+    // empty input region so right clicks reach the labwc root menu
     cairo_region_t *empty = cairo_region_create();
     gdk_surface_set_input_region(surf, empty);
     cairo_region_destroy(empty);
 }
 
-// --- monitor hotplug ---
-// gdkDisplay no longer has monitor-added/removed signals in GTK4 4.12+
-// watch the GListModel returned by gdk_display_get_monitors() instead
-// its "items-changed" signal
+// monitor hotplug
+// GTK4 4.12+ dropped monitor-added/removed so watch items-changed on the
+// GListModel from gdk_display_get_monitors() instead
 
 static void on_monitors_changed(GListModel *monitors,
     guint pos, guint removed, guint added, gpointer data)
 {
     (void)data;
 
-    // remove outputs whose monitors are no longer in the model
     if (removed > 0) {
         GList *l = g_outputs;
         while (l) {
@@ -153,7 +143,6 @@ static void on_monitors_changed(GListModel *monitors,
         }
     }
 
-    // create outputs for newly added monitors
     for (guint i = pos; i < pos + added; i++) {
         GdkMonitor *mon = GDK_MONITOR(g_list_model_get_item(monitors, i));
         WallpaperOutput *out = output_new(mon);
@@ -162,8 +151,8 @@ static void on_monitors_changed(GListModel *monitors,
     }
 }
 
-// --- DBus interface ---
-// org.obwl.Wallpaper with methods:
+// DBus interface
+// org.obwl.Wallpaper
 // set(path: s, mode: s) -> ()
 // getImage() -> (path: s, mode: s)
 
@@ -232,12 +221,13 @@ static const char iface_xml[] =
     "  </interface>"
     "</node>";
 
-// --- startup ---
 
 static void app_activate(GtkApplication *app, gpointer data) {
     (void)data;
 
-    // load saved wallpaper from config if there is one
+    if (g_bus)
+        return;
+
     const char *cfg_path = config_path("wallpaper.toml");
     toml_table_t *cfg = config_load(cfg_path);
     if (cfg) {
@@ -251,7 +241,6 @@ static void app_activate(GtkApplication *app, gpointer data) {
     GdkDisplay *display = gdk_display_get_default();
     GListModel *monitors = gdk_display_get_monitors(display);
 
-    // create a window for each existing monitor
     guint n = g_list_model_get_n_items(monitors);
     for (guint i = 0; i < n; i++) {
         GdkMonitor *mon = GDK_MONITOR(g_list_model_get_item(monitors, i));
@@ -260,10 +249,8 @@ static void app_activate(GtkApplication *app, gpointer data) {
         g_object_unref(mon);
     }
 
-    // watch for monitor hotplug via the GListModel (GTK4 4.12+ way)
     g_signal_connect(monitors, "items-changed", G_CALLBACK(on_monitors_changed), NULL);
 
-    // register the DBus object directly on the connection GtkApplication already owns
     g_bus = g_application_get_dbus_connection(G_APPLICATION(app));
     GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
     GError *err = NULL;
@@ -276,7 +263,6 @@ static void app_activate(GtkApplication *app, gpointer data) {
     g_dbus_node_info_unref(node);
     log_info("DBus interface registered");
 
-    // keep the app alive even though we have no "main window"
     g_application_hold(G_APPLICATION(app));
 
     log_info("wallpaper daemon started");
@@ -297,7 +283,6 @@ int main(int argc, char *argv[]) {
     g_unix_signal_add(SIGTERM, on_sigterm, app);
     g_unix_signal_add(SIGINT,  on_sigterm, app);
 
-    // if called with --set <path> [mode], just send the DBus call and exit
     if (argc >= 3 && strcmp(argv[1], "--set") == 0) {
         GError *err = NULL;
         GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &err);

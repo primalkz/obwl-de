@@ -23,7 +23,6 @@ void layer_window_init(GtkWindow *win, GtkLayerShellLayer layer,
 }
 
 void layer_window_set_edge(GtkWindow *win, ObwlEdge edge, int size) {
-    // clear all anchors first
     gtk_layer_set_anchor(win, GTK_LAYER_SHELL_EDGE_TOP,    false);
     gtk_layer_set_anchor(win, GTK_LAYER_SHELL_EDGE_BOTTOM, false);
     gtk_layer_set_anchor(win, GTK_LAYER_SHELL_EDGE_LEFT,   false);
@@ -66,8 +65,21 @@ ObwlEdge layer_edge_from_str(const char *s) {
 }
 
 GtkWindow *layer_overlay_new(GdkDisplay *display, double opacity) {
-    (void)display;
+    // black on purpose. the theme bg would wash a light theme white
+    static bool css_done = false;
+    if (!css_done) {
+        css_done = true;
+        GtkCssProvider *css = gtk_css_provider_new();
+        gtk_css_provider_load_from_string(css,
+            "window.obwl-dim { background: none; }"
+            ".dim-overlay { background-color: black; }");
+        gtk_style_context_add_provider_for_display(display,
+            GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        g_object_unref(css);
+    }
+
     GtkWindow *win = GTK_WINDOW(gtk_window_new());
+    gtk_widget_add_css_class(GTK_WIDGET(win), "obwl-dim");
     gtk_layer_init_for_window(win);
     gtk_layer_set_layer(win, GTK_LAYER_SHELL_LAYER_OVERLAY);
     gtk_layer_set_namespace(win, "obwl-overlay");
@@ -78,7 +90,6 @@ GtkWindow *layer_overlay_new(GdkDisplay *display, double opacity) {
     gtk_layer_set_exclusive_zone(win, -1);
     gtk_widget_set_opacity(GTK_WIDGET(win), opacity);
 
-    // black box - just dims everything underneath
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(box, "dim-overlay");
     gtk_window_set_child(win, box);

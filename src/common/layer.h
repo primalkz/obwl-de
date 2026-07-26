@@ -1,8 +1,7 @@
 #pragma once
 
-/* This header requires gtk4-layer-shell.
- * It is only compiled into targets that have dep_layer_shell available.
- * Do not include it from obwl-session or obwl-session-children. */
+/* needs gtk4-layer-shell so only include from targets that have
+ * dep_layer_shell. not obwl-session or obwl-session-children */
 
 #include <gtk/gtk.h>
 #include <gtk4-layer-shell/gtk4-layer-shell.h>
@@ -14,8 +13,8 @@ typedef enum {
     OBWL_EDGE_RIGHT,
 } ObwlEdge;
 
-// exclusive_zone: pass -1 to use auto_exclusive_zone (recommended for panels),
-// 0 to disable, or a fixed pixel value
+// exclusive_zone: -1 for auto (what panels want), 0 to disable or a
+// fixed pixel count
 void layer_window_init(GtkWindow *win, GtkLayerShellLayer layer,
     ObwlEdge edge, int size, int exclusive_zone,
     const char *ns);

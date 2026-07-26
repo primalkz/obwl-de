@@ -10,9 +10,30 @@
 
 #include "../common/log.h"
 
-/* polkit authentication agent.
- * shows a GTK4 password dialog when an app needs elevated privileges.
- * uses GTask (modern GLib async) instead of the deprecated GSimpleAsyncResult. */
+/* polkit agent showing a GTK4 password dialog. GTask rather than the
+ * deprecated GSimpleAsyncResult */
+
+static const char POLKIT_CSS[] =
+    ".polkit-message {"
+    "  font-size: 13px;"
+    "  font-weight: 600;"
+    "}"
+    ".polkit-action {"
+    "  font-size: 11px;"
+    "  opacity: 0.50;"
+    "}"
+    ".polkit-entry {"
+    "  border-radius: 20px;"
+    "  padding: 9px 16px;"
+    "}"
+    ".polkit-entry:focus-within {"
+    "  border-color: @theme_selected_bg_color;"
+    "}"
+    ".polkit-error {"
+    "  color: @error_color;"
+    "  font-size: 12px;"
+    "  font-weight: 500;"
+    "}";
 
 G_DECLARE_FINAL_TYPE(ObwlPolkitAgent, obwl_polkit_agent, OBWL, POLKIT_AGENT, PolkitAgentListener)
 
@@ -122,7 +143,7 @@ static void obwl_polkit_agent_initiate_authentication(
     GAsyncReadyCallback callback,
     gpointer user_data)
 {
-    (void)action_id; (void)icon_name; (void)details;
+    (void)icon_name; (void)details;
 
     AuthDialog *dlg = g_new0(AuthDialog, 1);
     dlg->task = g_task_new(listener, cancellable, callback, user_data);
@@ -139,27 +160,48 @@ static void obwl_polkit_agent_initiate_authentication(
     gtk_window_set_modal(dlg->dialog, true);
     gtk_window_set_resizable(dlg->dialog, false);
 
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
-    gtk_widget_set_margin_start(box,   20);
-    gtk_widget_set_margin_end(box,     20);
-    gtk_widget_set_margin_top(box,     20);
-    gtk_widget_set_margin_bottom(box,  20);
+    GtkCssProvider *css = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(css, POLKIT_CSS);
+    gtk_style_context_add_provider_for_display(
+        gdk_display_get_default(),
+        GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref(css);
 
-    GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
+    gtk_widget_set_margin_start(box,   24);
+    gtk_widget_set_margin_end(box,     24);
+    gtk_widget_set_margin_top(box,     22);
+    gtk_widget_set_margin_bottom(box,  22);
+
+    GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
     GtkWidget *lock_icon = gtk_image_new_from_icon_name("dialog-password-symbolic");
     gtk_image_set_pixel_size(GTK_IMAGE(lock_icon), 48);
+    gtk_widget_set_valign(lock_icon, GTK_ALIGN_START);
     gtk_box_append(GTK_BOX(header), lock_icon);
 
+    GtkWidget *text_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     GtkWidget *msg = gtk_label_new(message);
+    gtk_widget_add_css_class(msg, "polkit-message");
     gtk_label_set_wrap(GTK_LABEL(msg), true);
     gtk_label_set_max_width_chars(GTK_LABEL(msg), 40);
     gtk_widget_set_halign(msg, GTK_ALIGN_START);
-    gtk_box_append(GTK_BOX(header), msg);
+    gtk_box_append(GTK_BOX(text_col), msg);
+
+    if (action_id && *action_id) {
+        GtkWidget *action_lbl = gtk_label_new(action_id);
+        gtk_widget_add_css_class(action_lbl, "polkit-action");
+        gtk_label_set_ellipsize(GTK_LABEL(action_lbl), PANGO_ELLIPSIZE_MIDDLE);
+        gtk_label_set_max_width_chars(GTK_LABEL(action_lbl), 44);
+        gtk_widget_set_halign(action_lbl, GTK_ALIGN_START);
+        gtk_box_append(GTK_BOX(text_col), action_lbl);
+    }
+    gtk_box_append(GTK_BOX(header), text_col);
     gtk_box_append(GTK_BOX(box), header);
 
     dlg->password_entry = gtk_password_entry_new();
+    gtk_widget_add_css_class(dlg->password_entry, "polkit-entry");
     gtk_password_entry_set_show_peek_icon(GTK_PASSWORD_ENTRY(dlg->password_entry), true);
-    gtk_widget_set_size_request(dlg->password_entry, 280, -1);
+    gtk_widget_set_size_request(dlg->password_entry, 300, -1);
 
     GtkEventController *key = gtk_event_controller_key_new();
     g_signal_connect(key, "key-pressed", G_CALLBACK(on_entry_key), dlg);
@@ -167,6 +209,7 @@ static void obwl_polkit_agent_initiate_authentication(
     gtk_box_append(GTK_BOX(box), dlg->password_entry);
 
     dlg->error_label = gtk_label_new("");
+    gtk_widget_add_css_class(dlg->error_label, "polkit-error");
     gtk_widget_set_halign(dlg->error_label, GTK_ALIGN_START);
     gtk_box_append(GTK_BOX(box), dlg->error_label);
 

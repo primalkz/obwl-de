@@ -36,40 +36,60 @@ typedef struct {
 
 static LockState *g_state = NULL;
 
-// --- lock surface ---
 
+/* stays dark whatever the theme but the accent ring and error color come
+ * from it so the lock screen still feels like the rest of the session */
 static const char LOCK_CSS[] =
     "window.lock {"
-    "  background-color: #0d0d0d;"
-    "}"
-    ".lock-entry {"
-    "  background-color: #1e1e1e;"
-    "  color: #e0e0e0;"
-    "  border: 1px solid #3d3d3d;"
-    "  border-radius: 6px;"
-    "  padding: 10px 14px;"
-    "  font-size: 15px;"
-    "}"
-    ".lock-entry:focus {"
-    "  border-color: #3a7bd5;"
-    "}"
-    ".lock-user {"
-    "  font-size: 20px;"
-    "  font-weight: medium;"
-    "  color: #e0e0e0;"
+    "  background-color: rgb(10, 10, 12);"
     "}"
     ".lock-time {"
-    "  font-size: 64px;"
-    "  font-weight: bold;"
-    "  color: #ffffff;"
+    "  font-size: 84px;"
+    "  font-weight: 200;"
+    "  color: rgba(255, 255, 255, 0.95);"
+    "  letter-spacing: -2px;"
     "}"
     ".lock-date {"
-    "  font-size: 18px;"
-    "  color: #a0a0a0;"
+    "  font-size: 15px;"
+    "  font-weight: 500;"
+    "  color: rgba(255, 255, 255, 0.45);"
+    "  letter-spacing: 0.5px;"
+    "}"
+    ".lock-user {"
+    "  font-size: 15px;"
+    "  font-weight: 600;"
+    "  color: rgba(255, 255, 255, 0.70);"
+    "}"
+    ".lock-entry {"
+    "  background-color: rgba(255, 255, 255, 0.08);"
+    "  color: rgba(255, 255, 255, 0.92);"
+    "  caret-color: @theme_selected_bg_color;"
+    "  border: 1px solid rgba(255, 255, 255, 0.10);"
+    "  border-radius: 22px;"
+    "  padding: 11px 18px;"
+    "  font-size: 14px;"
+    "}"
+    ".lock-entry:focus-within {"
+    "  border-color: @theme_selected_bg_color;"
+    "  background-color: rgba(255, 255, 255, 0.11);"
     "}"
     ".lock-error {"
-    "  color: #c0392b;"
+    "  color: @error_color;"
     "  font-size: 12px;"
+    "  font-weight: 500;"
+    "}"
+    ".lock-btn {"
+    "  background-color: rgba(255, 255, 255, 0.10);"
+    "  color: rgba(255, 255, 255, 0.90);"
+    "  border: none;"
+    "  border-radius: 22px;"
+    "  padding: 11px 18px;"
+    "  font-size: 14px;"
+    "  font-weight: 600;"
+    "}"
+    ".lock-btn:hover {"
+    "  background-color: @theme_selected_bg_color;"
+    "  color: @theme_selected_fg_color;"
     "}";
 
 typedef struct {
@@ -84,7 +104,6 @@ static void on_auth_done(bool success, gpointer data) {
 
     if (success) {
         log_info("unlock successful");
-        // destroy the lock
         if (g_state->lock) {
             ext_session_lock_v1_unlock_and_destroy(g_state->lock);
             g_state->lock = NULL;
@@ -92,7 +111,6 @@ static void on_auth_done(bool success, gpointer data) {
         wl_display_flush(g_state->display);
         g_application_quit(G_APPLICATION(g_state->app));
     } else {
-        // wrong password
         gtk_label_set_text(GTK_LABEL(ui->error_label), "Incorrect password");
         gtk_editable_set_text(GTK_EDITABLE(ui->entry), "");
         gtk_widget_grab_focus(ui->entry);
@@ -147,9 +165,8 @@ static GtkWindow *build_lock_window(GtkApplication *app, GdkMonitor *monitor) {
     gtk_window_set_decorated(win, false);
     gtk_widget_add_css_class(GTK_WIDGET(win), "lock");
 
-    // we use layer-shell here even though ext-session-lock also creates surfaces
-    // for full correctness we'd wire up the lock surface protocol directly,
-    // but layer-shell gets us 95% of the way there with much less code
+    // layer-shell instead of ext-session-lock surfaces, it gets us there
+    // with far less code
     gtk_layer_init_for_window(win);
     gtk_layer_set_layer(win, GTK_LAYER_SHELL_LAYER_OVERLAY);
     gtk_layer_set_namespace(win, "obwl-lock");
@@ -170,17 +187,14 @@ static GtkWindow *build_lock_window(GtkApplication *app, GdkMonitor *monitor) {
     );
     g_object_unref(css);
 
-    // layout - centered column
     GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_halign(outer, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(outer, GTK_ALIGN_CENTER);
 
-    // clock
     GtkWidget *time_label = gtk_label_new("00:00");
     gtk_widget_add_css_class(time_label, "lock-time");
     gtk_box_append(GTK_BOX(outer), time_label);
 
-    // date
     time_t now = time(NULL);
     struct tm *tm = localtime(&now);
     char datebuf[64];
@@ -190,7 +204,6 @@ static GtkWindow *build_lock_window(GtkApplication *app, GdkMonitor *monitor) {
     gtk_widget_set_margin_bottom(date_label, 48);
     gtk_box_append(GTK_BOX(outer), date_label);
 
-    // username
     struct passwd *pw = getpwuid(getuid());
     GtkWidget *user_label = gtk_label_new(pw ? pw->pw_name : "user");
     gtk_widget_add_css_class(user_label, "lock-user");
@@ -200,7 +213,6 @@ static GtkWindow *build_lock_window(GtkApplication *app, GdkMonitor *monitor) {
     LockUI *ui = g_new0(LockUI, 1);
     ui->win = win;
 
-    // password entry
     ui->entry = gtk_password_entry_new();
     gtk_widget_add_css_class(ui->entry, "lock-entry");
     gtk_password_entry_set_show_peek_icon(GTK_PASSWORD_ENTRY(ui->entry), true);
@@ -212,22 +224,19 @@ static GtkWindow *build_lock_window(GtkApplication *app, GdkMonitor *monitor) {
     gtk_widget_add_controller(ui->entry, key);
     gtk_box_append(GTK_BOX(outer), ui->entry);
 
-    // error label (hidden by default)
     ui->error_label = gtk_label_new("");
     gtk_widget_add_css_class(ui->error_label, "lock-error");
     gtk_widget_set_margin_bottom(ui->error_label, 8);
     gtk_box_append(GTK_BOX(outer), ui->error_label);
 
-    // unlock button
     ui->unlock_btn = gtk_button_new_with_label("Unlock");
-    gtk_widget_add_css_class(ui->unlock_btn, "suggested-action");
+    gtk_widget_add_css_class(ui->unlock_btn, "lock-btn");
     gtk_widget_set_size_request(ui->unlock_btn, 280, -1);
     g_signal_connect(ui->unlock_btn, "clicked", G_CALLBACK(on_unlock_clicked), ui);
     gtk_box_append(GTK_BOX(outer), ui->unlock_btn);
 
     gtk_window_set_child(win, outer);
 
-    // start clock updates
     update_clock(time_label);
     g_timeout_add_seconds(30, update_clock, time_label);
 
@@ -236,7 +245,6 @@ static GtkWindow *build_lock_window(GtkApplication *app, GdkMonitor *monitor) {
     return win;
 }
 
-// --- registry ---
 
 static void on_global(void *data, struct wl_registry *registry,
     uint32_t name, const char *interface, uint32_t version)
@@ -305,12 +313,10 @@ static void app_activate(GtkApplication *app, gpointer data) {
         return;
     }
 
-    // acquire the session lock
     s->lock = ext_session_lock_manager_v1_lock(s->lock_manager);
     ext_session_lock_v1_add_listener(s->lock, &lock_listener, s);
     wl_display_roundtrip(s->display);
 
-    // build a lock window for each monitor
     GdkDisplay *gdk_display = gdk_display_get_default();
     GListModel *monitors = gdk_display_get_monitors(gdk_display);
     guint n = g_list_model_get_n_items(monitors);
@@ -326,8 +332,8 @@ static void app_activate(GtkApplication *app, gpointer data) {
 }
 
 static gboolean on_sigterm(gpointer app) {
-    // being killed while locked - keep lock! don't exit cleanly
-    // only exit if the lock is already released (unlock was successful)
+    // killed while locked so don't exit cleanly, that would drop the lock
+    // only exit once unlock already released it
     if (g_state && g_state->lock) {
         log_warn("SIGTERM received while locked - ignoring to maintain security");
         return G_SOURCE_CONTINUE;
@@ -344,7 +350,7 @@ int main(int argc, char *argv[]) {
     g_signal_connect(app, "activate", G_CALLBACK(app_activate), NULL);
 
     g_unix_signal_add(SIGTERM, on_sigterm, app);
-    // don't handle SIGINT - same security reason
+    // no SIGINT handler for the same reason
 
     int status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);

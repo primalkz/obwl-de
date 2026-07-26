@@ -19,16 +19,19 @@ typedef struct {
 static GList  *g_toasts     = NULL;
 static guint32 g_next_id    = 1;
 static GDBusConnection *g_bus = NULL;
+static bool    g_dnd         = false;  // do not disturb: suppress popups
 static const int TOAST_WIDTH = 360;
 static const int TOAST_GAP   = 8;
 static const int TOAST_MARGIN = 12;
 
 static const char NOTIFY_CSS[] =
-    // toast follows the GTK theme so it looks right on light and dark themes
     "window.toast {"
-    "  background-color: @theme_base_color;"
-    "  border-radius: 12px;"
-    "  border: 1px solid @borders;"
+    "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
+    "  border-radius: 14px;"
+    "  border: 1px solid alpha(@theme_fg_color, 0.10);"
+    "  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.40),"
+    "              0 2px 6px rgba(0, 0, 0, 0.24),"
+    "              inset 0 1px 0 alpha(@theme_fg_color, 0.06);"
     "}"
     ".toast-title {"
     "  font-weight: 600;"
@@ -54,14 +57,13 @@ static const char NOTIFY_CSS[] =
     "  background-color: alpha(@theme_fg_color, 0.10);"
     "}";
 
-// restack all toasts so they don't overlap
+// restack so toasts don't overlap
 static void restack_toasts(void) {
     int offset = TOAST_MARGIN;
     for (GList *l = g_toasts; l; l = l->next) {
         Toast *t = l->data;
         gtk_layer_set_margin(t->win, GTK_LAYER_SHELL_EDGE_TOP, offset);
         offset += TOAST_GAP;  // actual height tracked by layer-shell per window
-        // we can't easily measure the realized height here, so use a fixed estimate
         offset += 80;  // rough toast height - good enough
     }
 }
@@ -72,7 +74,6 @@ static void dismiss_toast(Toast *t) {
         t->timer_id = 0;
     }
 
-    // emit NotificationClosed signal
     if (g_bus) {
         g_dbus_connection_emit_signal(g_bus, NULL,
             "/org/freedesktop/Notifications",
@@ -93,7 +94,6 @@ static gboolean on_toast_timeout(gpointer data) {
     Toast *t = data;
     t->timer_id = 0;
 
-    // reason 1 = expired (timed out)
     if (g_bus) {
         g_dbus_connection_emit_signal(g_bus, NULL,
             "/org/freedesktop/Notifications",
@@ -116,7 +116,11 @@ static guint32 show_notification(const char *app_name, const char *summary,
 {
     (void)app_name;
 
-    // enforce the max toast limit - kill the oldest one
+    if (g_dnd) {
+        log_debug("DND active, suppressing: %s", summary ?: "");
+        return g_next_id++;
+    }
+
     while (g_list_length(g_toasts) >= MAX_TOASTS) {
         dismiss_toast(g_list_first(g_toasts)->data);
     }
@@ -133,13 +137,11 @@ static guint32 show_notification(const char *app_name, const char *summary,
     gtk_layer_set_namespace(t->win, "obwl-notify");
     gtk_layer_set_exclusive_zone(t->win, -1);
     gtk_layer_set_keyboard_mode(t->win, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
-    // anchor top-right
     gtk_layer_set_anchor(t->win, GTK_LAYER_SHELL_EDGE_TOP,   true);
     gtk_layer_set_anchor(t->win, GTK_LAYER_SHELL_EDGE_RIGHT, true);
     gtk_layer_set_margin(t->win, GTK_LAYER_SHELL_EDGE_RIGHT, TOAST_MARGIN);
     gtk_widget_set_size_request(GTK_WIDGET(t->win), TOAST_WIDTH, -1);
 
-    // layout
     GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_margin_start(outer,  12);
     gtk_widget_set_margin_end(outer,    12);
@@ -150,7 +152,7 @@ static guint32 show_notification(const char *app_name, const char *summary,
 
     if (icon && *icon) {
         GtkWidget *img = gtk_image_new_from_icon_name(icon);
-        gtk_image_set_pixel_size(GTK_IMAGE(img), 20);
+        gtk_image_set_pixel_size(GTK_IMAGE(img), 22);
         gtk_box_append(GTK_BOX(header), img);
     }
 
@@ -161,7 +163,6 @@ static guint32 show_notification(const char *app_name, const char *summary,
     gtk_widget_add_css_class(title, "toast-title");
     gtk_box_append(GTK_BOX(header), title);
 
-    // close button
     GtkWidget *close_btn = gtk_button_new_from_icon_name("window-close-symbolic");
     gtk_widget_add_css_class(close_btn, "toast-close");
     g_object_set_data(G_OBJECT(close_btn), "toast", t);
@@ -198,7 +199,6 @@ static guint32 show_notification(const char *app_name, const char *summary,
 
     gtk_window_present(t->win);
 
-    // auto-close
     int ms = timeout_ms > 0 ? timeout_ms : DEFAULT_TIMEOUT_MS;
     if (ms != -1) {  // -1 = sticky
         t->timer_id = g_timeout_add(ms, on_toast_timeout, t);
@@ -208,7 +208,6 @@ static guint32 show_notification(const char *app_name, const char *summary,
     return t->id;
 }
 
-// --- DBus interface: org.freedesktop.Notifications ---
 
 static void handle_notify_method(GDBusConnection *conn, const char *sender,
     const char *path, const char *iface, const char *method,
@@ -226,7 +225,6 @@ static void handle_notify_method(GDBusConnection *conn, const char *sender,
             &app_name, &replaces_id, &icon, &summary, &body,
             &actions, &hints, &timeout);
 
-        // if this replaces an existing notification, close it first
         if (replaces_id > 0) {
             for (GList *l = g_toasts; l; l = l->next) {
                 Toast *t = l->data;
@@ -276,11 +274,58 @@ static void handle_notify_method(GDBusConnection *conn, const char *sender,
 
 static const GDBusInterfaceVTable notify_vtable = { .method_call = handle_notify_method };
 
+static void emit_dnd_changed(GDBusConnection *conn) {
+    if (!conn) return;
+    g_dbus_connection_emit_signal(conn,
+        NULL, "/org/obwl/Notify", "org.obwl.Notify",
+        "DoNotDisturbChanged", g_variant_new("(b)", g_dnd), NULL);
+}
+
+static void handle_obwl_notify_method(GDBusConnection *conn, const char *sender,
+    const char *path, const char *iface, const char *method,
+    GVariant *params, GDBusMethodInvocation *inv, gpointer data)
+{
+    (void)conn; (void)sender; (void)path; (void)iface; (void)data;
+
+    if (strcmp(method, "SetDoNotDisturb") == 0) {
+        gboolean val;
+        g_variant_get(params, "(b)", &val);
+        g_dnd = (bool)val;
+        emit_dnd_changed(conn);
+        log_info("do not disturb: %s", g_dnd ? "on" : "off");
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (strcmp(method, "GetDoNotDisturb") == 0) {
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", g_dnd));
+    } else if (strcmp(method, "SetFont") == 0) {
+        const char *nm = NULL;
+        g_variant_get(params, "(&s)", &nm);
+        if (nm) g_object_set(gtk_settings_get_default(), "gtk-font-name", nm, NULL);
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (strcmp(method, "SetTheme") == 0) {
+        const char *nm = NULL;
+        g_variant_get(params, "(&s)", &nm);
+        if (nm) g_object_set(gtk_settings_get_default(), "gtk-theme-name", nm, NULL);
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else if (strcmp(method, "SetIconTheme") == 0) {
+        const char *nm = NULL;
+        g_variant_get(params, "(&s)", &nm);
+        if (nm) g_object_set(gtk_settings_get_default(), "gtk-icon-theme-name", nm, NULL);
+        g_dbus_method_invocation_return_value(inv, NULL);
+    } else {
+        g_dbus_method_invocation_return_error(inv,
+            G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD,
+            "unknown method: %s", method);
+    }
+}
+
+static const GDBusInterfaceVTable obwl_notify_vtable = {
+    .method_call = handle_obwl_notify_method
+};
+
 static void on_name_acquired(GDBusConnection *conn, const char *name, gpointer data) {
     (void)name; (void)data;
     g_bus = conn;
 
-    // the full freedesktop spec XML would be huge - we implement the methods we claim
     static const char iface_xml[] =
         "<node>"
         "  <interface name='org.freedesktop.Notifications'>"
@@ -323,12 +368,35 @@ static void on_name_acquired(GDBusConnection *conn, const char *name, gpointer d
     g_dbus_connection_register_object(conn, "/org/freedesktop/Notifications",
         node->interfaces[0], &notify_vtable, NULL, NULL, &err);
     g_dbus_node_info_unref(node);
-    if (err) { log_error("register: %s", err->message); g_error_free(err); }
+    if (err) { log_error("register: %s", err->message); g_error_free(err); err = NULL; }
+
+    static const char obwl_iface_xml[] =
+        "<node>"
+        "  <interface name='org.obwl.Notify'>"
+        "    <method name='SetDoNotDisturb'><arg type='b' direction='in'/></method>"
+        "    <method name='GetDoNotDisturb'><arg type='b' direction='out'/></method>"
+        "    <method name='SetTheme'><arg type='s' direction='in'/></method>"
+        "    <method name='SetIconTheme'><arg type='s' direction='in'/></method>"
+        "    <method name='SetFont'><arg type='s' direction='in'/></method>"
+        "    <signal name='DoNotDisturbChanged'><arg type='b' name='enabled'/></signal>"
+        "  </interface>"
+        "</node>";
+    GDBusNodeInfo *obwl_node = g_dbus_node_info_new_for_xml(obwl_iface_xml, NULL);
+    g_dbus_connection_register_object(conn, "/org/obwl/Notify",
+        obwl_node->interfaces[0], &obwl_notify_vtable, NULL, NULL, &err);
+    g_dbus_node_info_unref(obwl_node);
+    if (err) { log_error("obwl register: %s", err->message); g_error_free(err); }
+
     log_info("notification daemon ready");
 }
 
 static void app_activate(GtkApplication *app, gpointer data) {
     (void)data;
+
+    static bool activated = false;
+    if (activated)
+        return;
+    activated = true;
 
     g_bus_own_name(G_BUS_TYPE_SESSION,
         "org.freedesktop.Notifications",

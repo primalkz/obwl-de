@@ -6,14 +6,9 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 
-/* obwl-session - the entry point that greeters or startx invoke.
- *
- * sets up the environment then execs:
- *   labwc -S obwl-session-children
- *
- * labwc starts, runs its autostart script, and when labwc exits
- * (e.g. user logs out) obwl-session-children gets SIGTERM and
- * the whole session winds down. */
+/* obwl-session: what a greeter or startx invokes. sets up the env then execs
+ * labwc -S obwl-session-children. when labwc exits the child gets SIGTERM
+ * and the session unwinds */
 
 static void setenv_safe(const char *k, const char *v) {
     if (setenv(k, v, 1) < 0) {
@@ -33,12 +28,10 @@ static void setup_env(void) {
     setenv_safe("SDL_VIDEODRIVER",     "wayland");
     setenv_safe("_JAVA_AWT_WM_NONREPARENTING", "1");
 
-    // GPU acceleration for all GTK4 components
-    // ngl is the opengl renderer in gtk4 4.14+
-    // if the user has vulkan set up and prefers it, they can override this
+    // gl is the opengl renderer in gtk4 4.14+. override if they want vulkan
     setenv_safe("GSK_RENDERER", "gl");
 
-    // make sure portals work (for file pickers, screen capture, etc.)
+    // file pickers and screen capture go through a portal
     setenv_safe("GTK_USE_PORTAL", "1");
 
     const char *cursor_theme = getenv("XCURSOR_THEME");
@@ -100,7 +93,6 @@ int main(int argc, char *argv[]) {
         snprintf(marker, sizeof(marker), "%s/.config/obwl/panel.toml", home);
         struct stat st;
         if (stat(marker, &st) != 0) {
-            // no config = first login, copy defaults
             system("obwl-init-config");
         }
     }
@@ -108,7 +100,7 @@ int main(int argc, char *argv[]) {
     // exec labwc - -S means labwc will SIGTERM our session-children when it exits
     execlp("labwc", "labwc", "-S", "obwl-session-children", NULL);
 
-    // if we get here, labwc isn't installed / not in PATH
+    // labwc isn't in PATH
     perror("labwc");
     fprintf(stderr, "obwl-session: labwc not found - is it installed?\n");
     return 127;

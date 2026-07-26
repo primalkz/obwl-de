@@ -21,7 +21,7 @@ static GList *g_children = NULL;
 static void spawn_child(Child *c);  // forward
 
 static guint respawn_delay(int crash_count) {
-    // exponential backoff: 1s, 2s, 4s, 8s, cap at 30s
+    // backoff 1s, 2s, 4s, 8s and a 30s cap
     guint delay = 1u << MIN(crash_count, 5);
     return MIN(delay, 30u);
 }
@@ -41,16 +41,16 @@ static void on_child_exit(GPid pid, gint status, gpointer data) {
     c->watch_id = 0;
     g_spawn_close_pid(pid);
 
-    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+    bool clean = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    if (clean)
         log_info("%s exited cleanly", c->spec.name);
-        return;
-    }
-
-    log_warn("%s crashed (status=%d)", c->spec.name, status);
+    else
+        log_warn("%s crashed (status=%d)", c->spec.name, status);
 
     if (!c->spec.respawn) return;
 
-    // give up if it's crashing too fast (5 times in 60s)
+    // clean exits are rate limited too. a duplicate instance holding the
+    // dbus name makes every respawn hand off and exit 0 which looped forever
     guint64 now = g_get_monotonic_time();
     if (now - c->last_crash_us < 60 * G_USEC_PER_SEC)
         c->crash_count++;
@@ -60,18 +60,18 @@ static void on_child_exit(GPid pid, gint status, gpointer data) {
     c->last_crash_us = now;
 
     if (c->crash_count >= 5) {
-        log_error("%s crashed 5 times in 60s - giving up", c->spec.name);
+        log_error("%s exited 5 times in 60s - giving up", c->spec.name);
         return;
     }
 
     guint delay = respawn_delay(c->crash_count);
-    log_info("will respawn %s in %us", c->spec.name, delay);
+    log_info("will respawn %s in %us%s", c->spec.name, delay,
+        clean ? " (clean restart)" : "");
     c->respawn_timer = g_timeout_add_seconds(delay, do_respawn, c);
 }
 
 static void spawn_child(Child *c) {
     GError *err = NULL;
-    // build argv from the const array (g_spawn needs char**)
     char *argv[8] = {0};
     int argc = 0;
     while (c->spec.argv[argc] && argc < 7) {
@@ -104,7 +104,6 @@ void supervise_start(const ChildSpec *specs, int n_specs) {
 }
 
 void supervise_stop(int timeout_ms) {
-    // send SIGTERM to everyone
     for (GList *l = g_children; l; l = l->next) {
         Child *c = l->data;
         if (c->respawn_timer) {
@@ -116,11 +115,9 @@ void supervise_stop(int timeout_ms) {
         }
     }
 
-    // spin the event loop until all children are gone or timeout
     gint64 deadline = g_get_monotonic_time() + timeout_ms * 1000LL;
     while (g_children && g_get_monotonic_time() < deadline) {
         g_main_context_iteration(NULL, false);
-        // check if all pids are gone
         bool all_done = true;
         for (GList *l = g_children; l; l = l->next) {
             Child *c = l->data;
@@ -130,7 +127,6 @@ void supervise_stop(int timeout_ms) {
         g_usleep(50000);
     }
 
-    // sigkill anything that ignored sigterm
     for (GList *l = g_children; l; l = l->next) {
         Child *c = l->data;
         if (c->pid > 0) {

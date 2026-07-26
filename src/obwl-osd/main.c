@@ -8,9 +8,7 @@
 
 #include "../common/log.h"
 
-/* on-screen display for volume and brightness.
- * shows a small popup with an icon and progress bar when media keys are pressed.
- * hides itself after 1.5 seconds. */
+// volume and brightness popup, hides itself after 1.5s
 
 static GtkWindow  *g_win     = NULL;
 static GtkWidget  *g_icon    = NULL;
@@ -19,11 +17,17 @@ static GtkWidget  *g_label   = NULL;
 static guint       g_hide_id = 0;
 
 static const char OSD_CSS[] =
-    // OSD uses theme colors so it looks right on both light and dark themes
     "window.osd {"
-    "  background-color: @theme_base_color;"
-    "  border-radius: 14px;"
-    "  border: 1px solid @borders;"
+    "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
+    "  border-radius: 12px;"
+    "  border: 1px solid alpha(@theme_fg_color, 0.10);"
+    "  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.40),"
+    "              0 2px 6px rgba(0, 0, 0, 0.24),"
+    "              inset 0 1px 0 alpha(@theme_fg_color, 0.06);"
+    "}"
+    "window.osd image {"
+    "  color: @theme_fg_color;"
+    "  opacity: 0.80;"
     "}"
     "window.osd progressbar trough {"
     "  background-color: alpha(@theme_fg_color, 0.14);"
@@ -33,12 +37,13 @@ static const char OSD_CSS[] =
     "window.osd progressbar progress {"
     "  background-color: @theme_selected_bg_color;"
     "  border-radius: 3px;"
+    "  min-height: 5px;"
     "}"
     ".osd-label {"
     "  font-size: 11px;"
     "  font-weight: 600;"
     "  color: @theme_fg_color;"
-    "  opacity: 0.65;"
+    "  opacity: 0.55;"
     "}";
 
 static gboolean hide_osd(gpointer data) {
@@ -64,13 +69,28 @@ static void show_osd(const char *icon_name, double fraction, int pct, bool muted
     gtk_widget_set_visible(GTK_WIDGET(g_win), true);
     gtk_window_present(g_win);
 
-    // reset the auto-hide timer
     if (g_hide_id)
         g_source_remove(g_hide_id);
     g_hide_id = g_timeout_add(1500, hide_osd, NULL);
 }
 
-// --- actual volume/brightness control ---
+/* tool mode has no window so it sends the result over DBus to the daemon
+ * that owns the surface */
+
+static void send_show(const char *icon, double value, bool muted) {
+    GError *err = NULL;
+    GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &err);
+    if (err || !bus) {
+        if (err) g_error_free(err);
+        return;
+    }
+    g_dbus_connection_call_sync(bus,
+        "org.obwl.Osd", "/org/obwl/Osd", "org.obwl.Osd", "Show",
+        g_variant_new("(sdb)", icon, value, muted),
+        NULL, G_DBUS_CALL_FLAGS_NONE, 1000, NULL, &err);
+    if (err) g_error_free(err);
+    g_object_unref(bus);
+}
 
 static void handle_volume(const char *arg) {
     char cmd[128];
@@ -79,30 +99,32 @@ static void handle_volume(const char *arg) {
             ? "@DEFAULT_AUDIO_SINK@"
             : "@DEFAULT_AUDIO_SOURCE@";
         snprintf(cmd, sizeof(cmd), "wpctl set-mute %s toggle", target);
-        g_spawn_command_line_async(cmd, NULL);
+        g_spawn_command_line_sync(cmd, NULL, NULL, NULL, NULL);
 
         char *out = NULL;
         snprintf(cmd, sizeof(cmd), "wpctl get-volume %s", target);
         g_spawn_command_line_sync(cmd, &out, NULL, NULL, NULL);
-        bool muted = out && strstr(out, "[MUTED]");
-        g_free(out);
 
-        show_osd(muted ? "audio-volume-muted-symbolic" : "audio-volume-medium-symbolic",
-            0.5, 50, muted);
+        double vol = 0.0;
+        bool muted = false;
+        if (out) {
+            sscanf(out, "Volume: %lf", &vol);
+            muted = strstr(out, "[MUTED]") != NULL;
+            g_free(out);
+        }
+
+        send_show(muted ? "audio-volume-muted-symbolic"
+                        : "audio-volume-medium-symbolic", vol, muted);
         return;
     }
 
-    // "+5" or "-5" style
     bool is_up = (arg[0] == '+');
     int step = abs(atoi(arg));
     if (step == 0) step = 5;
 
     snprintf(cmd, sizeof(cmd), "wpctl set-volume @DEFAULT_AUDIO_SINK@ %d%%%c",
         step, is_up ? '+' : '-');
-    g_spawn_command_line_async(cmd, NULL);
-
-    // give wpctl a moment to apply then read back
-    g_usleep(50000);
+    g_spawn_command_line_sync(cmd, NULL, NULL, NULL, NULL);
 
     char *out = NULL;
     g_spawn_command_line_sync("wpctl get-volume @DEFAULT_AUDIO_SINK@",
@@ -123,7 +145,7 @@ static void handle_volume(const char *arg) {
     else if (pct < 66)     icon = "audio-volume-medium-symbolic";
     else                   icon = "audio-volume-high-symbolic";
 
-    show_osd(icon, vol, pct, muted);
+    send_show(icon, vol, muted);
 }
 
 static void handle_brightness(const char *arg) {
@@ -134,9 +156,7 @@ static void handle_brightness(const char *arg) {
     char cmd[128];
     snprintf(cmd, sizeof(cmd), "brightnessctl set %d%%%c",
         step, is_up ? '+' : '-');
-    g_spawn_command_line_async(cmd, NULL);
-
-    g_usleep(50000);
+    g_spawn_command_line_sync(cmd, NULL, NULL, NULL, NULL);
 
     char *out = NULL;
     g_spawn_command_line_sync("brightnessctl get", &out, NULL, NULL, NULL);
@@ -152,11 +172,9 @@ static void handle_brightness(const char *arg) {
     g_free(out);
     g_free(max_out);
 
-    int pct = (int)round(fraction * 100.0);
-    show_osd("display-brightness-symbolic", fraction, pct, false);
+    send_show("display-brightness-symbolic", fraction, false);
 }
 
-// --- DBus: org.obwl.Osd.Show(icon, value) ---
 
 static void handle_method(GDBusConnection *conn, const char *sender,
     const char *path, const char *iface, const char *method,
@@ -167,9 +185,10 @@ static void handle_method(GDBusConnection *conn, const char *sender,
     if (strcmp(method, "Show") == 0) {
         const char *icon;
         double value;
-        g_variant_get(params, "(&sd)", &icon, &value);
+        gboolean muted;
+        g_variant_get(params, "(&sdb)", &icon, &value, &muted);
         int pct = (int)round(value * 100.0);
-        show_osd(icon, value, pct, false);
+        show_osd(icon, value, pct, muted);
         g_dbus_method_invocation_return_value(inv, NULL);
     } else {
         g_dbus_method_invocation_return_error(inv,
@@ -186,6 +205,7 @@ static const char iface_xml[] =
     "    <method name='Show'>"
     "      <arg type='s' name='icon'  direction='in'/>"
     "      <arg type='d' name='value' direction='in'/>"
+    "      <arg type='b' name='muted' direction='in'/>"
     "    </method>"
     "  </interface>"
     "</node>";
@@ -200,7 +220,6 @@ static void build_osd_window(void) {
     gtk_layer_set_namespace(g_win, "obwl-osd");
     gtk_layer_set_exclusive_zone(g_win, -1);
     gtk_layer_set_keyboard_mode(g_win, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
-    // center-bottom
     gtk_layer_set_anchor(g_win, GTK_LAYER_SHELL_EDGE_BOTTOM, true);
     gtk_layer_set_margin(g_win, GTK_LAYER_SHELL_EDGE_BOTTOM, 60);
 
@@ -239,12 +258,14 @@ static void build_osd_window(void) {
     );
     g_object_unref(css);
 
-    // start hidden
     gtk_widget_set_visible(GTK_WIDGET(g_win), false);
 }
 
 static void app_activate(GtkApplication *app, gpointer data) {
     (void)data;
+
+    if (g_win)
+        return;
 
     build_osd_window();
 
@@ -268,8 +289,7 @@ static gboolean on_sigterm(gpointer app) {
 int main(int argc, char *argv[]) {
     obwl_log_init("osd", LOG_INFO);
 
-    // obwl-osd-tool volume +5 / brightness -5 / mute
-    // just runs the action then sends the DBus show call
+
     if (argc >= 3 && strcmp(argv[1], "volume") == 0) {
         handle_volume(argv[2]);
         return 0;
