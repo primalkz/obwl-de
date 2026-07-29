@@ -74,6 +74,19 @@ if dep_layer_shell.found()
   subdir('src/obwl-lock')
   subdir('src/obwl-polkit')
   subdir('src/obwl-control')
+  subdir('src/obwl-switcher')
+  subdir('src/obwl-cal')
+  subdir('src/obwl-desktop')
+
+  # vendored labwc-menu-generator, used as a labwc pipemenu so the root
+  # menu gets an always-fresh Applications submenu with zero daemons
+  executable('obwl-menu-gen',
+    files('labwc-menu-gen/main.c',
+          'labwc-menu-gen/desktop.c',
+          'labwc-menu-gen/ignore.c'),
+    dependencies: [dependency('glib-2.0')],
+    install: true,
+  )
 endif
 
 # install data files
@@ -91,6 +104,8 @@ install_data(
   'data/default-config/obwl/keybinds.toml',
   'data/default-config/obwl/idle.toml',
   'data/default-config/obwl/gtk-settings.ini',
+  'data/default-config/obwl/desktop.toml',
+  'data/default-config/obwl/control.toml',
   install_dir: get_option('datadir') / 'obwl/default-config/obwl',
 )
 install_data(
