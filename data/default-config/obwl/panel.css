@@ -1,7 +1,7 @@
 /*
  * obwl panel stylesheet (~/.config/obwl/panel.css)
  *
- * structural CSS only — colors from active GTK theme via @theme_* vars.
+ * structural CSS only - colors from active GTK theme via @theme_* vars.
  * edit this file to customize; no recompile needed.
  *
  * GTK4 CSS is a strict subset of web CSS.
@@ -17,9 +17,9 @@ window.panel.bottom { border-bottom: none; border-top: 1px solid @borders; }
 window.panel.left { border-right: 1px solid @borders; border-bottom: none; }
 window.panel.right { border-left: 1px solid @borders; border-bottom: none; }
 
-.panel-box { padding: 0 4px; }
+.panel-box { padding: 0 2px; }
 
-/* adwaita styles 'menubutton > button' with its own border that .flat doesn't reach.
+/* adwaita styles menubutton > button with its own border that .flat doesn't reach.
  * all: unset removes it so we get one consistent look across all panel buttons. */
 window.panel button.flat,
 window.panel menubutton > button {
@@ -101,7 +101,7 @@ window.panel menubutton > button image {
 .panel-volume,
 .panel-network {
     border-radius: 6px;
-    padding: 3px 8px;
+    padding: 3px 5px;
 }
 .panel-battery label,
 .panel-volume label,
@@ -124,17 +124,20 @@ window.panel .panel-tray-item image {
 
 .panel-qs-btn { padding: 4px 8px; border-radius: 6px; }
 
-/* popover double-border fix.
- * GtkMenuButton popovers are xdg_popup surfaces — labwc does NOT apply
- * themerc shadows to them (only to xdg_toplevel). the visible double border
- * is CSS-only: Pop-dark / Adwaita at THEME priority (200) sets both
- * 'border: 1px solid' and 'box-shadow' on popover.background. our rules at
- * APPLICATION priority (600) must explicitly override both properties. */
+/* popover styling - elevated card that floats apart from the panel bar.
+ * mix with fg at 6% gives a slight lift over @theme_bg_color (the panel bg).
+ * single border + outer shadow: eliminates the double-border that GTK themes
+ * add at THEME priority (200). our APPLICATION priority (600) overrides them. */
 popover.background {
-    background-color: @theme_base_color;
-    border-radius: 12px;
-    border: none;
-    box-shadow: 0 4px 20px alpha(@theme_fg_color, 0.14), 0 1px 4px alpha(@theme_fg_color, 0.08);
+    background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);
+    border-radius: 14px;
+    border: 1px solid alpha(@theme_fg_color, 0.12);
+    /* drop shadows stay black on every theme: a fg-based shadow turns into a
+     * white glow on dark themes and paints the square surface corners that
+     * lie outside the border-radius. inset highlight is clipped, fg is fine */
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.40),
+                0 2px 6px rgba(0, 0, 0, 0.24),
+                inset 0 1px 0 alpha(@theme_fg_color, 0.06);
     outline: none;
 }
 popover.background .boxed-list,
@@ -144,7 +147,12 @@ popover.background listbox.boxed-list {
     background: transparent;
     border-radius: 0;
 }
-popover.background > contents { padding: 10px; }
+popover.background > contents { padding: 0; }
+
+/* ensure all popover text reads against the elevated surface */
+popover.background * { color: @theme_fg_color; }
+popover.background label.heading { font-weight: 600; font-size: 13px; }
+popover.background label.dim-label { opacity: 0.55; }
 
 .qs-tile {
     all: unset;
@@ -164,6 +172,35 @@ popover.background > contents { padding: 10px; }
 .qs-tile.active .qs-tile-sub { opacity: 0.85; }
 .qs-tile image { color: inherit; }
 
+/* dock mode: floating island with glass-like depth */
+window.panel.dock {
+    background-color: alpha(@theme_bg_color, 0.88);
+    border-radius: 18px;
+    border: 1px solid alpha(@theme_fg_color, 0.10);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.40),
+                0 2px 6px rgba(0, 0, 0, 0.24),
+                inset 0 1px 0 alpha(@theme_fg_color, 0.06);
+}
+/* dock taskbar buttons: larger, icon-only, no text label */
+window.panel.dock .panel-taskbar-btn {
+    border-radius: 12px;
+    padding: 6px 8px;
+    border: 2px solid transparent;
+    min-width: 0;
+}
+window.panel.dock .panel-taskbar-btn.active {
+    background-color: alpha(@theme_selected_bg_color, 0.20);
+    border-color: alpha(@theme_selected_bg_color, 0.60);
+}
+window.panel.dock .taskbar-dot {
+    color: @theme_selected_bg_color;
+    font-size: 7px;
+    margin-top: -4px;
+}
+window.panel.dock .taskbar-dot.active {
+    font-size: 9px;
+}
+
 .qs-slider-row { padding: 6px 0; }
 .qs-slider-label {
     font-size: 10px;
@@ -174,18 +211,35 @@ popover.background > contents { padding: 10px; }
 }
 popover scale trough {
     background-color: alpha(@theme_fg_color, 0.14);
-    min-height: 4px;
-    border-radius: 2px;
+    min-height: 5px;
+    border-radius: 3px;
 }
 popover scale highlight {
     background-color: @theme_selected_bg_color;
-    border-radius: 2px;
+    border-radius: 3px;
 }
 popover scale slider {
     all: unset;
     background-color: @theme_fg_color;
     border-radius: 50%;
-    min-width: 14px;
-    min-height: 14px;
+    min-width: 15px;
+    min-height: 15px;
     margin: -5px 0;
+}
+popover scale marks mark indicator {
+    background-color: alpha(@theme_fg_color, 0.30);
+    min-width: 1px;
+    min-height: 6px;
+}
+
+/* flat button inside popovers - settings/network links */
+popover button.flat {
+    border-radius: 8px;
+    padding: 6px 12px;
+    color: @theme_fg_color;
+    opacity: 0.75;
+}
+popover button.flat:hover {
+    background-color: alpha(@theme_fg_color, 0.10);
+    opacity: 1;
 }

@@ -28,3 +28,6 @@ mono_size    = 10
 radius       = 8    # window corner radius
 panel_radius = 0    # usually 0 since the panel stretches full width
 gap          = 6    # gap between windows
+
+[menu]
+border_width = 0    # labwc root menu outline thickness (Desktop Menu settings tab)

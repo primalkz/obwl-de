@@ -1,31 +1,39 @@
+font_size = 13
+
 # each [[panels]] entry is an independent panel.
-# add more [[panels]] blocks to have multiple panels — one process, low RAM.
-# restart the session after adding panels.
+# multiple [[panels]] blocks = multiple panels, one process, low RAM.
 
 [[panels]]
 id     = "main"
 edge   = "top"
 size   = 32
-preset = "mac"    # mac | windows | custom
+preset = "mac"
+mode   = "panel"
 
-# uncomment for a second panel:
-# [[panels]]
-# id     = "dock"
-# edge   = "bottom"
-# size   = 48
-# preset = "windows"
+[[panels]]
+id     = "dock"
+edge   = "bottom"
+size   = 64
+preset = "dock"
+mode   = "dock"
 
 [layout.mac]
-# left: menu button + focused app name, center: clock, right: status
+# top panel: menu + active app name, centered clock, status widgets
 start  = ["menu-button", "active-app"]
 center = ["clock"]
 end    = ["battery", "volume", "network", "quick-settings"]
 
 [layout.windows]
-# left: start button + task list, right: tray + status + clock
-start  = ["launcher-button", "window-list"]
+# windows-style: start button + taskbar, right side status + clock
+start  = ["launcher-button", "taskbar"]
 center = []
 end    = ["tray", "workspaces", "clock", "battery", "volume", "network", "quick-settings"]
+
+[layout.dock]
+# bottom dock: pinned apps + running windows, centered, macOS style
+start  = []
+center = ["taskbar"]
+end    = []
 
 [layout.custom]
 start  = ["menu-button"]
@@ -58,3 +66,7 @@ scroll_step = 5
 
 [modules.network]
 show_ssid = true
+
+[modules.taskbar]
+# icon size for dock mode: 48 gives macOS-like large icons
+icon_size = 48

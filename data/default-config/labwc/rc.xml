@@ -73,6 +73,7 @@
     <windowRule type="dialog">
       <action name="MoveTo" x="center" y="center" />
     </windowRule>
+    <!-- settings and control use CSD (GtkHeaderBar) - tell labwc not to add SSD -->
     <!-- keep our own shell windows out of the window switcher / taskbar -->
     <windowRule identifier="obwl-panel">
       <skipTaskbar>yes</skipTaskbar>
@@ -89,6 +90,9 @@
   </windowRules>
 
   <keyboard>
+    <repeatRate>25</repeatRate>
+    <repeatDelay>600</repeatDelay>
+    <numlock>on</numlock>
     <default />
     <!-- W = Super/Meta, A = Alt, S = Shift, C = Control -->
     <keybind key="A-F4">
@@ -97,11 +101,17 @@
     <keybind key="W-q">
       <action name="Close" />
     </keybind>
+    <!-- A-Tab: obwl-switcher handles cycling; A-S-Tab goes backward.
+         falls back to labwc NextWindow if switcher is not running. -->
     <keybind key="A-Tab">
-      <action name="NextWindow" />
+      <action name="Execute">
+        <command>obwl-switcher-toggle</command>
+      </action>
     </keybind>
     <keybind key="A-S-Tab">
-      <action name="PreviousWindow" />
+      <action name="Execute">
+        <command>obwl-switcher-toggle</command>
+      </action>
     </keybind>
     <keybind key="W-m">
       <action name="ToggleMaximize" />
@@ -113,10 +123,35 @@
       <action name="ToggleFullscreen" />
     </keybind>
 
-    <!-- obwl shell -->
+    <!-- obwl shell & core apps -->
     <keybind key="W-space">
       <action name="Execute">
         <command>obwl-launchctl toggle</command>
+      </action>
+    </keybind>
+    <keybind key="W-Return">
+      <action name="Execute">
+        <command>sh -c "foot || alacritty || kitty || xterm"</command>
+      </action>
+    </keybind>
+    <keybind key="W-e">
+      <action name="Execute">
+        <command>sh -c "thunar || nautilus || pcmanfm"</command>
+      </action>
+    </keybind>
+    <keybind key="W-i">
+      <action name="Execute">
+        <command>obwl-settings</command>
+      </action>
+    </keybind>
+    <keybind key="W-a">
+      <action name="Execute">
+        <command>obwl-control-toggle</command>
+      </action>
+    </keybind>
+    <keybind key="W-c">
+      <action name="Execute">
+        <command>obwl-cal-toggle</command>
       </action>
     </keybind>
     <keybind key="W-l">
@@ -198,11 +233,22 @@
 
   <mouse>
     <default />
-    <!-- override specific mouse contexts, labwc keeps the rest as defaults -->
     <context name="Root">
-      <mousebind button="Right" action="Press">
-        <action name="ShowMenu" menu="root-menu" />
-      </mousebind>
+      <!-- Desktop interactions are handled natively by obwl-desktop with GTK4 glass styling -->
+      <mousebind button="Right" action="Press" />
+      <mousebind button="Right" action="Click" />
+      <mousebind button="Left" action="Press" />
+      <mousebind button="Left" action="Click" />
+      <mousebind button="Middle" action="Press" />
+      <mousebind button="Middle" action="Click" />
+    </context>
+    <context name="Desktop">
+      <mousebind button="Right" action="Press" />
+      <mousebind button="Right" action="Click" />
+      <mousebind button="Left" action="Press" />
+      <mousebind button="Left" action="Click" />
+      <mousebind button="Middle" action="Press" />
+      <mousebind button="Middle" action="Click" />
     </context>
     <context name="TitleBar">
       <mousebind button="Left" action="Press">

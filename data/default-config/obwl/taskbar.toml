@@ -4,7 +4,7 @@
 # add "taskbar" to your panel layout end section to enable this module.
 
 pinned = [
-    "firefox",
-    "org.gnome.Nautilus",
+    "chromium",
+    "pcmanfm",
     "foot",
 ]
