@@ -77,7 +77,8 @@ static void on_sub_data(GObject *src, GAsyncResult *res, gpointer data) {
     gssize n = g_input_stream_read_finish(G_INPUT_STREAM(src), res, &err);
     if (n <= 0 || err || !d->cancel) { if (err) g_error_free(err); return; }
     d->sub_buf[n] = '\0';
-    if (strstr(d->sub_buf, "'change'"))
+    // wpctl itself shows up as a client change so only sink and server count
+    if (strstr(d->sub_buf, "on sink #") || strstr(d->sub_buf, "on server"))
         read_volume_async(d);
     sub_read_next(d);
 }

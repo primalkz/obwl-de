@@ -133,7 +133,7 @@ static void on_subscribe_line(GObject *src, GAsyncResult *res, gpointer data) {
     }
 
     p->read_buf[n] = '\0';
-    if (strstr(p->read_buf, "Event 'change'"))
+    if (strstr(p->read_buf, "on sink #") || strstr(p->read_buf, "on source #") || strstr(p->read_buf, "on server"))
         apply_ui(p);
 
     subscribe_read_line(p);
