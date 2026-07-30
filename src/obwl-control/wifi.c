@@ -314,6 +314,7 @@ WifiPanel *wifi_panel_new(void) {
     GtkWidget *expand_btn = gtk_button_new_from_icon_name("pan-end-symbolic");
     gtk_widget_add_css_class(expand_btn, "flat");
     gtk_widget_add_css_class(expand_btn, "circular");
+    gtk_widget_set_valign(expand_btn, GTK_ALIGN_CENTER);
     p->expand_btn = expand_btn;
     g_signal_connect(expand_btn, "clicked", G_CALLBACK(on_toggle_expanded), p);
     gtk_box_append(GTK_BOX(p->toggle_row), expand_btn);
