@@ -217,6 +217,18 @@ void generate_labwc_theme(void) {
                "osd.border.color: %s\n"
                "osd.border.width: 1\n"
                "osd.label.text.color: %s\n", s_tb, s_bord, s_fg);
+    GdkRGBA sel_tint = {sel.red, sel.green, sel.blue, 0.22};
+    char s_sel_tint[10];
+    hexaa(&sel_tint, s_sel_tint);
+    fprintf(f, "\nsnapping.overlay.edge.border.enabled: yes\n"
+               "snapping.overlay.region.border.enabled: yes\n"
+               "snapping.overlay.edge.bg.color: %s\n"
+               "snapping.overlay.region.bg.color: %s\n"
+               "snapping.overlay.edge.border.color: %s\n"
+               "snapping.overlay.region.border.color: %s\n"
+               "snapping.overlay.edge.border.width: 2\n"
+               "snapping.overlay.region.border.width: 2\n",
+               s_sel_tint, s_sel_tint, s_sel, s_sel);
     fclose(f);
 
     char rc_path[512];

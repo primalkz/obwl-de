@@ -64,3 +64,12 @@ osd.bg.color:    #1c1c1e
 osd.border.color: #3a3a3c
 osd.border.width: 1
 osd.label.text.color: #e5e5e7
+
+snapping.overlay.edge.border.enabled: yes
+snapping.overlay.region.border.enabled: yes
+snapping.overlay.edge.bg.color: #3a7bd538
+snapping.overlay.region.bg.color: #3a7bd538
+snapping.overlay.edge.border.color: #3a7bd5
+snapping.overlay.region.border.color: #3a7bd5
+snapping.overlay.edge.border.width: 2
+snapping.overlay.region.border.width: 2

@@ -54,7 +54,7 @@
     <topMaximize>yes</topMaximize>
     <overlay>
       <enabled>yes</enabled>
-      <delay inner="500" outer="500" />
+      <delay inner="150" outer="150" />
     </overlay>
   </snapping>
 
