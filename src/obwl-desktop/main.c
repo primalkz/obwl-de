@@ -15,13 +15,13 @@
 #define CELL_HEIGHT   88
 
 static const char DESKTOP_CSS_STATIC[] =
-    "window.obwl-desktop { background: transparent; }"
+    "window.obwl-desktop { background: alpha(black, 0.01); border: none; box-shadow: none; }"
     ".desktop-icon {"
     "  border-radius: 8px;"
     "  padding: 8px 6px 6px 6px;"
     "  min-width: 80px;"
     "}"
-    ".desktop-icon:focus { outline: none; }"
+    ".desktop-icon:focus, .desktop-icon:focus-visible { outline: none; }"
     ".desktop-icon:hover {"
     "  background-color: alpha(@theme_fg_color, 0.12);"
     "}"
@@ -31,74 +31,26 @@ static const char DESKTOP_CSS_STATIC[] =
     ".desktop-icon.selected:hover {"
     "  background-color: alpha(@theme_selected_bg_color, 0.65);"
     "}"
-    ".desktop-icon label {"
-    "  font-size: 11px;"
+    // direct child only so the file menu keeps its colors
+    ".desktop-icon > label {"
+    "  font-size: 0.9em;"
     "  color: white;"
     // text-shadow so labels stay readable over any wallpaper
     "  text-shadow: 0 1px 3px rgba(0,0,0,0.90),"
     "               0 0px 6px rgba(0,0,0,0.60);"
     "}"
-    "popover.menu modelbutton {"
-    "  border-radius: 7px;"
-    "  padding: 5px 10px;"
-    "  min-height: 28px;"
-    "  color: @theme_fg_color;"
-    "  background-color: transparent;"
-    "  transition: background-color 150ms cubic-bezier(0, 0, 0.2, 1);"
+    // kill any outer popup surface so only the theme card shows
+    "popover, popover.background, popover.menu {"
+    "  background: none;"
+    "  border: none;"
+    "  box-shadow: none;"
     "}"
-    "popover.menu modelbutton label {"
-    "  color: @theme_fg_color;"
-    "  font-size: 13px;"
-    "  font-weight: 500;"
-    "}"
-    "popover.menu modelbutton:hover, popover.menu modelbutton:focus {"
-    "  background-color: alpha(@theme_fg_color, 0.12);"
-    "  color: @theme_fg_color;"
-    "  outline: none;"
-    "}"
-    "popover.menu separator {"
-    "  margin: 3px 6px;"
-    "  background-color: alpha(@theme_fg_color, 0.10);"
-    "  min-height: 1px;"
-    "}"
-    "popover.menu image {"
-    "  margin-right: 8px;"
-    "  color: @theme_fg_color;"
-    "  min-width: 16px;"
-    "  min-height: 16px;"
-    "}"
+    // the theme cannot know the icon gap here
+    "popover.menu image { margin-right: 10px; min-width: 16px; min-height: 16px; }"
     ;
 
 static char *build_desktop_css(void) {
-    toml_table_t *cfg = config_load(config_path("desktop.toml"));
-    toml_table_t *menu = config_table(cfg, "menu");
-
-    bool shadow = config_bool(menu, "shadow", true);
-    bool border = config_bool(menu, "border", true);
-    long radius = config_int(menu, "radius", 12);
-
-    const char *border_css = border
-        ? "border: 1px solid alpha(@theme_fg_color, 0.12);"
-        : "border: none;";
-    // fg-based shadows come out white on dark themes
-    const char *shadow_css = shadow
-        ? "box-shadow: 0 8px 28px rgba(0,0,0,0.40), 0 2px 6px rgba(0,0,0,0.24);"
-        : "box-shadow: none;";
-
-    char *css = g_strdup_printf(
-        "%s"
-        "popover.menu > contents {"
-        "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
-        "  border-radius: %ldpx;"
-        "  %s"
-        "  %s"
-        "  padding: 5px;"
-        "  min-width: 180px;"
-        "}",
-        DESKTOP_CSS_STATIC, radius, border_css, shadow_css);
-
-    config_free(cfg);
-    return css;
+    return g_strdup(DESKTOP_CSS_STATIC);
 }
 
 typedef struct {
@@ -173,7 +125,7 @@ static void show_context_menu(DesktopItem *item, GtkWidget *parent,
     g_object_unref(menu);  // popover holds its own ref
 
     gtk_popover_set_has_arrow(GTK_POPOVER(pop), false);
-    g_signal_connect(pop, "closed", G_CALLBACK(gtk_widget_unparent), NULL);
+    g_signal_connect(pop, "closed", G_CALLBACK(desktop_menu_unparent_later), NULL);
     gtk_widget_set_parent(pop, parent);
     gtk_popover_set_pointing_to(GTK_POPOVER(pop),
         &(GdkRectangle){(int)x, (int)y, 1, 1});
@@ -345,7 +297,9 @@ static void on_dir_changed(GFileMonitor *monitor, GFile *file, GFile *other,
     (void)monitor; (void)file; (void)other; (void)data;
     if (ev == G_FILE_MONITOR_EVENT_CREATED ||
         ev == G_FILE_MONITOR_EVENT_DELETED ||
-        ev == G_FILE_MONITOR_EVENT_RENAMED)
+        ev == G_FILE_MONITOR_EVENT_RENAMED ||
+        ev == G_FILE_MONITOR_EVENT_MOVED_OUT ||  // trashing is a move out
+        ev == G_FILE_MONITOR_EVENT_MOVED_IN)
         populate_desktop();
 }
 

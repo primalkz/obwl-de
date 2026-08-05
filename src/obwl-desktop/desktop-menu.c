@@ -276,7 +276,7 @@ static GMenu *build_desktop_menu(void) {
     g_object_unref(apps_sec);
 
     GMenu *tools_sec = g_menu_new();
-    menu_add_spawn(tools_sec, "Terminal", "utilities-terminal-symbolic", "sh -c \"foot || xterm\"");
+    menu_add_spawn(tools_sec, "Terminal", "utilities-terminal-symbolic", "sh -c \"exec $(command -v foot alacritty kitty xterm | head -n1)\"");
     menu_add_spawn(tools_sec, "Files", "system-file-manager-symbolic", "sh -c \"thunar || nautilus || pcmanfm\"");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(tools_sec));
     g_object_unref(tools_sec);
@@ -350,11 +350,16 @@ void desktop_menu_reveal_icons(GtkWidget *widget) {
 
 static GtkWidget *g_active_bg_popover = NULL;
 
+// actions fire after the popover closes so unparent on idle
+void desktop_menu_unparent_later(GtkWidget *pop) {
+    g_idle_add_once((GSourceOnceFunc)gtk_widget_unparent, pop);
+}
+
 static void on_popover_closed(GtkPopover *pop, gpointer data) {
     (void)data;
     if (GTK_WIDGET(pop) == g_active_bg_popover)
         g_active_bg_popover = NULL;
-    gtk_widget_unparent(GTK_WIDGET(pop));
+    desktop_menu_unparent_later(GTK_WIDGET(pop));
 }
 
 void desktop_menu_show(DesktopState *desk, double x, double y) {

@@ -7,4 +7,4 @@ shadow = true
 # thin border around the menu
 border = true
 # corner radius in px
-radius = 12
+radius = 10

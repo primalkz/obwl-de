@@ -18,6 +18,7 @@ typedef struct {
 void desktop_menu_init(DesktopState *desk);
 void desktop_menu_show(DesktopState *desk, double x, double y);
 void desktop_menu_reveal_icons(GtkWidget *widget);
+void desktop_menu_unparent_later(GtkWidget *pop);
 void desktop_menu_cleanup(DesktopState *desk);
 
 #endif
