@@ -251,17 +251,38 @@ static void write_gtk_setting(const char *key, const char *value) {
 
 
 
+static GtkWidget *new_dd(GListModel *model) {
+    GtkWidget *dd = gtk_drop_down_new(model, NULL);
+    gtk_drop_down_set_enable_search(GTK_DROP_DOWN(dd), FALSE);
+    return dd;
+}
+
+static GtkWidget *dd_new_strings(const char * const *items) {
+    return new_dd(G_LIST_MODEL(gtk_string_list_new(items)));
+}
+
+// a spin that only takes the digits it needs so the steppers stay close
+static GtkWidget *new_spin(double min, double max, double step) {
+    GtkWidget *s = gtk_spin_button_new_with_range(min, max, step);
+    gtk_editable_set_width_chars(GTK_EDITABLE(s), 5);
+    gtk_widget_set_hexpand(s, false);
+    return s;
+}
+
 static GtkWidget *srow(const char *label_txt, const char *sub_txt,
     GtkWidget *control, int margin)
 {
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_widget_set_margin_start(row, margin);
     gtk_widget_set_margin_end(row, margin);
-    gtk_widget_set_margin_top(row, 10);
-    gtk_widget_set_margin_bottom(row, 10);
+    gtk_widget_set_margin_top(row, 6);
+    gtk_widget_set_margin_bottom(row, 6);
+    // 28 is the theme control height so switch rows match the rest
+    gtk_widget_set_size_request(row, -1, 28);
 
     GtkWidget *lb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
     gtk_widget_set_hexpand(lb, true);
+    gtk_widget_set_valign(lb, GTK_ALIGN_CENTER);
 
     GtkWidget *lbl = gtk_label_new(label_txt);
     gtk_widget_set_halign(lbl, GTK_ALIGN_START);
@@ -276,8 +297,10 @@ static GtkWidget *srow(const char *label_txt, const char *sub_txt,
     }
 
     gtk_box_append(GTK_BOX(row), lb);
-    if (control) gtk_widget_set_valign(control, GTK_ALIGN_CENTER);
-    if (control) gtk_box_append(GTK_BOX(row), control);
+    if (control) {
+        gtk_widget_set_valign(control, GTK_ALIGN_CENTER);
+        gtk_box_append(GTK_BOX(row), control);
+    }
     return row;
 }
 
@@ -526,10 +549,17 @@ static void on_corner_radius_changed(GtkSpinButton *s, gpointer d) {
     generate_labwc_theme();
 }
 
-static void on_cursor_size_changed(GtkSpinButton *s, gpointer d) {
-    (void)d;
+static const int cursor_sizes[] = {16, 20, 24, 28, 32, 36, 40, 48, 56, 64};
+static const char *cursor_size_labels[] = {
+    "16", "20", "24", "28", "32", "36", "40", "48", "56", "64", NULL
+};
+
+static void on_cursor_size_changed(GtkDropDown *dd, GParamSpec *p, gpointer d) {
+    (void)p; (void)d;
+    guint i = gtk_drop_down_get_selected(dd);
+    if (i >= G_N_ELEMENTS(cursor_sizes)) return;
     char buf[8];
-    snprintf(buf, sizeof(buf), "%d", (int)gtk_spin_button_get_value(s));
+    snprintf(buf, sizeof(buf), "%d", cursor_sizes[i]);
     write_gtk_setting("gtk-cursor-theme-size", buf);
 }
 
@@ -829,7 +859,7 @@ static GtkWidget *build_appearance_page(void) {
     g_free(cur_cursor);
     g_list_free_full(cursor_themes, g_free);
 
-    GtkWidget *cursor_dd = gtk_drop_down_new(G_LIST_MODEL(cur_list), NULL);
+    GtkWidget *cursor_dd = new_dd(G_LIST_MODEL(cur_list));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(cursor_dd), cur_sel);
     g_signal_connect(cursor_dd, "notify::selected",
         G_CALLBACK(on_cursor_theme_changed), NULL);
@@ -838,13 +868,16 @@ static GtkWidget *build_appearance_page(void) {
     g_object_get(gtk_settings_get_default(),
         "gtk-cursor-theme-size", &cur_size_val, NULL);
     if (cur_size_val <= 0) cur_size_val = 24;
-    GtkWidget *cursor_sz = gtk_spin_button_new_with_range(16, 64, 4);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(cursor_sz), cur_size_val);
-    g_signal_connect(cursor_sz, "value-changed",
+    GtkWidget *cursor_sz = dd_new_strings(cursor_size_labels);
+    guint size_sel = 2;
+    for (guint i = 0; i < G_N_ELEMENTS(cursor_sizes); i++)
+        if (cursor_sizes[i] == cur_size_val) size_sel = i;
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(cursor_sz), size_sel);
+    g_signal_connect(cursor_sz, "notify::selected",
         G_CALLBACK(on_cursor_size_changed), NULL);
 
-    group_add(ic_group, srow("Cursor Theme",  "Mouse pointer appearance", cursor_dd,  16));
-    group_add(ic_group, srow("Cursor Size",   "Size in pixels",           cursor_sz,  16));
+    group_add(ic_group, srow("Cursor", NULL, cursor_dd, 16));
+    group_add(ic_group, srow("Cursor size", NULL, cursor_sz, 16));
 
     gtk_box_append(GTK_BOX(page), ic_group);
 
@@ -856,7 +889,7 @@ static GtkWidget *build_appearance_page(void) {
     long cur_radius    = config_int(geom, "radius", 8);
     config_free(tcfg);
 
-    GtkWidget *radius_spin = gtk_spin_button_new_with_range(0, 24, 1);
+    GtkWidget *radius_spin = new_spin(0, 24, 1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(radius_spin), (double)cur_radius);
     g_signal_connect(radius_spin, "value-changed",
         G_CALLBACK(on_corner_radius_changed), NULL);
@@ -1056,7 +1089,7 @@ static GtkWidget *build_fonts_page(void) {
                  : (xft_rgba && strcmp(xft_rgba, "rgb") == 0) ? 2 : 1;
     g_free(xft_rgba);
 
-    GtkWidget *aa_dd = gtk_drop_down_new_from_strings(
+    GtkWidget *aa_dd = dd_new_strings(
         (const char *[]){"None", "Grayscale", "Subpixel (RGB)", NULL});
     gtk_drop_down_set_selected(GTK_DROP_DOWN(aa_dd), aa_sel);
     g_signal_connect(aa_dd, "notify::selected", G_CALLBACK(on_aa_changed), NULL);
@@ -1073,7 +1106,7 @@ static GtkWidget *build_fonts_page(void) {
         else if (strcmp(xft_hint, "hintfull")   == 0) hint_sel = 3;
         g_free(xft_hint);
     }
-    GtkWidget *hint_dd = gtk_drop_down_new_from_strings(
+    GtkWidget *hint_dd = dd_new_strings(
         (const char *[]){"None", "Slight", "Medium", "Full", NULL});
     gtk_drop_down_set_selected(GTK_DROP_DOWN(hint_dd), hint_sel);
     g_signal_connect(hint_dd, "notify::selected", G_CALLBACK(on_hint_changed), NULL);
@@ -1085,7 +1118,7 @@ static GtkWidget *build_fonts_page(void) {
     g_object_get(s, "gtk-xft-dpi", &stored_dpi, NULL);
     int display_dpi = stored_dpi > 0 ? stored_dpi / 1024 : 96;
 
-    GtkWidget *dpi_spin = gtk_spin_button_new_with_range(72, 300, 1);
+    GtkWidget *dpi_spin = new_spin(72, 300, 1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(dpi_spin), display_dpi);
     g_signal_connect(dpi_spin, "value-changed", G_CALLBACK(on_dpi_changed), NULL);
     group_add(rend_group, srow("DPI",
@@ -1357,7 +1390,7 @@ static GtkWidget *build_single_panel_group(int idx, toml_table_t *pcfg,
 
     GtkWidget *group = make_group();
 
-    GtkWidget *edge_dd = gtk_drop_down_new_from_strings(
+    GtkWidget *edge_dd = dd_new_strings(
         (const char *[]){"Top", "Bottom", "Left", "Right", NULL});
     const char *cur_edge = config_str(pcfg, "edge", "top");
     const char *ev[] = {"top","bottom","left","right"};
@@ -1371,7 +1404,7 @@ static GtkWidget *build_single_panel_group(int idx, toml_table_t *pcfg,
     group_add(group,
         srow("Position", "Screen edge this panel docks to", edge_dd, 16));
 
-    GtkWidget *mode_dd = gtk_drop_down_new_from_strings(
+    GtkWidget *mode_dd = dd_new_strings(
         (const char *[]){"Panel  (full-width bar)", "Dock  (floating island)", NULL});
     const char *cur_mode = config_str(pcfg, "mode", "panel");
     if (strcmp(cur_mode, "dock") == 0)
@@ -1510,7 +1543,7 @@ static GtkWidget *build_panel_page(void) {
     toml_table_t *cfg  = config_load(config_path("panel.toml"));
     toml_table_t *lcfg = config_table(cfg, "launcher");
 
-    GtkWidget *launcher_style_dd = gtk_drop_down_new_from_strings(
+    GtkWidget *launcher_style_dd = dd_new_strings(
         (const char *[]){"Spotlight  (compact list)", "Grid  (large icons)", NULL});
     const char *cur_ls = config_str(lcfg, "style", "spotlight");
     if (strcmp(cur_ls, "grid") == 0)
@@ -1562,7 +1595,7 @@ static GtkWidget *build_power_page(void) {
     };
 
     for (int i = 0; i < 4; i++) {
-        GtkWidget *spin = gtk_spin_button_new_with_range(0, 7200, 30);
+        GtkWidget *spin = new_spin(0, 7200, 30);
         gtk_spin_button_set_value(GTK_SPIN_BUTTON(spin),
             (double)config_int(idlecfg, rows[i].key, rows[i].def));
 
@@ -1629,7 +1662,7 @@ static GtkWidget *build_desktop_page(void) {
     GtkWidget *g1 = make_group();
 
     char *ws_str = rc_xml_get_tag("number", "4");
-    GtkWidget *ws_spin = gtk_spin_button_new_with_range(1, 10, 1);
+    GtkWidget *ws_spin = new_spin(1, 10, 1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(ws_spin), atoi(ws_str));
     g_free(ws_str);
     g_signal_connect(ws_spin, "value-changed",
@@ -1691,7 +1724,7 @@ static GtkWidget *build_menu_page(void) {
     long radius = config_int(mcfg, "radius", 12);
     config_free(cfg);
 
-    GtkWidget *rad_spin = gtk_spin_button_new_with_range(4, 24, 1);
+    GtkWidget *rad_spin = new_spin(4, 24, 1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(rad_spin), (double)radius);
     g_signal_connect(rad_spin, "value-changed",
         G_CALLBACK(on_desktop_menu_radius_changed), NULL);
@@ -1769,7 +1802,7 @@ static GtkWidget *build_input_page(void) {
     GtkWidget *gm = make_group();
 
     char *ps = rc_xml_get_tag("pointerSpeed", "0.0");
-    GtkWidget *ps_spin = gtk_spin_button_new_with_range(-1.0, 1.0, 0.1);
+    GtkWidget *ps_spin = new_spin(-1.0, 1.0, 0.1);
     gtk_spin_button_set_digits(GTK_SPIN_BUTTON(ps_spin), 1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(ps_spin), g_ascii_strtod(ps, NULL));
     g_free(ps);
@@ -1919,7 +1952,7 @@ static GtkWidget *build_keyboard_page(void) {
     GtkWidget *g = make_group();
 
     char *rd = rc_xml_get_tag("repeatDelay", "600");
-    GtkWidget *rd_spin = gtk_spin_button_new_with_range(100, 2000, 50);
+    GtkWidget *rd_spin = new_spin(100, 2000, 50);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(rd_spin), atoi(rd));
     g_free(rd);
     g_signal_connect(rd_spin, "value-changed",
@@ -1928,7 +1961,7 @@ static GtkWidget *build_keyboard_page(void) {
         "Milliseconds before a held key starts repeating", rd_spin, 16));
 
     char *rr = rc_xml_get_tag("repeatRate", "25");
-    GtkWidget *rr_spin = gtk_spin_button_new_with_range(1, 100, 1);
+    GtkWidget *rr_spin = new_spin(1, 100, 1);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(rr_spin), atoi(rr));
     g_free(rr);
     g_signal_connect(rr_spin, "value-changed",
@@ -1963,7 +1996,7 @@ static GtkWidget *build_keyboard_page(void) {
         if (strcmp(cur_layout, KB_LAYOUTS[i].code) == 0) layout_sel = i;
     }
     g_free(cur_layout);
-    GtkWidget *layout_dd = gtk_drop_down_new(G_LIST_MODEL(layouts), NULL);
+    GtkWidget *layout_dd = new_dd(G_LIST_MODEL(layouts));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(layout_dd), layout_sel);
     g_signal_connect(layout_dd, "notify::selected",
         G_CALLBACK(on_layout_changed), NULL);
