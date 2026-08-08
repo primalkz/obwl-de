@@ -1213,13 +1213,13 @@ static void write_panels_bool(int idx, const char *key, bool value) {
 }
 
 // delete the nth [[panels]] block
-static void delete_panels_block(int idx) {
+static bool delete_panels_block(int idx) {
     const char *path = config_path("panel.toml");
     char *contents = NULL;
     g_file_get_contents(path, &contents, NULL, NULL);
-    if (!contents) return;
+    if (!contents) return false;
 
-    char **lines = g_strsplit(contents, "\n", -1);
+    char **lines = g_strsplit(g_strchomp(contents), "\n", -1);
     g_free(contents);
 
     int n = 0;
@@ -1233,7 +1233,7 @@ static void delete_panels_block(int idx) {
         if (is_panels) block_start[n_blocks++] = i;
     }
 
-    if (idx < 0 || idx >= n_blocks) { g_strfreev(lines); return; }
+    if (idx < 0 || idx >= n_blocks) { g_strfreev(lines); return false; }
 
     int del_start = block_start[idx];
 
@@ -1253,16 +1253,18 @@ static void delete_panels_block(int idx) {
     g_file_set_contents(path, out->str, -1, NULL);
     g_strfreev(lines);
     g_string_free(out, true);
+    return true;
 }
 
-// append a [[panels]] block with defaults
-static void append_panels_block(void) {
+#define DEFAULT_PANEL_BLOCK "\n[[panels]]\nedge = \"bottom\"\nsize = 32\npreset = \"windows\"\n"
+
+static void append_panels_block(const char *block) {
     const char *path = config_path("panel.toml");
     char *contents = NULL;
     g_file_get_contents(path, &contents, NULL, NULL);
     if (!contents) contents = g_strdup("");
 
-    char **lines = g_strsplit(contents, "\n", -1);
+    char **lines = g_strsplit(g_strchomp(contents), "\n", -1);
     g_free(contents);
 
     GString *out = g_string_new("");
@@ -1276,8 +1278,7 @@ static void append_panels_block(void) {
         if (strcmp(t, "[[panels]]") == 0) in_panels = i;
         else if (t[0] == '[' && t[1] != '[' && in_panels >= 0) {
             if (!inserted) {
-                g_string_append(out,
-                    "\n[[panels]]\nedge = \"bottom\"\nsize = 32\npreset = \"windows\"\n");
+                g_string_append(out, block);
                 inserted = true;
             }
         }
@@ -1285,8 +1286,11 @@ static void append_panels_block(void) {
         g_free(t);
     }
     if (!inserted)
-        g_string_append(out,
-            "\n[[panels]]\nedge = \"bottom\"\nsize = 32\npreset = \"windows\"\n");
+        g_string_append(out, block);
+    // deleting blocks leaves their spacing behind so keep at most one blank line
+    char *gap;
+    while ((gap = strstr(out->str, "\n\n\n")))
+        g_string_erase(out, gap - out->str, 1);
 
     g_file_set_contents(path, out->str, -1, NULL);
     g_strfreev(lines);
@@ -1357,9 +1361,34 @@ static void on_panel_remove_clicked(GtkButton *btn, gpointer data) {
 static void on_panel_add_clicked(GtkButton *btn, gpointer data) {
     (void)btn;
     GtkWidget *panels_ui = data;
-    append_panels_block();
+    append_panels_block(DEFAULT_PANEL_BLOCK);
     broadcast("panel");
     rebuild_panels_ui(panels_ui);
+}
+
+static const char *LAYOUT_BLOCKS[] = {
+    "\n[[panels]]\nid = \"main\"\nedge = \"top\"\nsize = 32\npreset = \"mac\"\nmode = \"panel\"\n"
+    "\n[[panels]]\nid = \"dock\"\nedge = \"bottom\"\nsize = 72\npreset = \"dock\"\nmode = \"dock\"\n",
+    "\n[[panels]]\nid = \"main\"\nedge = \"bottom\"\nsize = 52\npreset = \"windows\"\nmode = \"panel\"\n",
+};
+
+static void on_panel_layout_changed(GtkDropDown *dd, GParamSpec *p, gpointer panels_ui) {
+    guint s = gtk_drop_down_get_selected(dd);
+    if (s >= G_N_ELEMENTS(LAYOUT_BLOCKS)) return;
+    while (delete_panels_block(0));
+    append_panels_block(LAYOUT_BLOCKS[s]);
+    broadcast("panel");
+    rebuild_panels_ui(panels_ui);
+}
+
+static GtkWidget *layout_dropdown(GtkWidget *panels_ui) {
+    GtkWidget *dd = dd_new_strings((const char *[]){"Mac: top bar and dock", "Windows: bottom taskbar", NULL});
+    char *ptoml = NULL;
+    g_file_get_contents(config_path("panel.toml"), &ptoml, NULL, NULL);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(dd), ptoml && strstr(ptoml, "\"dock\"") ? 0 : 1);
+    g_free(ptoml);
+    g_signal_connect(dd, "notify::selected", G_CALLBACK(on_panel_layout_changed), panels_ui);
+    return dd;
 }
 
 // settings group for the [[panels]] entry at idx
@@ -1460,6 +1489,7 @@ static GtkWidget *build_single_panel_group(int idx, toml_table_t *pcfg,
 
 // repopulate panels_ui from panel.toml
 static void rebuild_panels_ui(GtkWidget *panels_ui) {
+    if (!panels_ui) return;  // the home page has no panel list to refresh
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(panels_ui)) != NULL)
         gtk_box_remove(GTK_BOX(panels_ui), child);
@@ -1506,6 +1536,12 @@ static GtkWidget *build_panel_page(void) {
     GtkWidget *panels_ui = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     g_object_set_data(G_OBJECT(page), "panels-ui", panels_ui);
     rebuild_panels_ui(panels_ui);
+
+    GtkWidget *layout_dd = layout_dropdown(panels_ui);
+    GtkWidget *layout_group = make_group();
+    group_add(layout_group, srow("Layout", "Replaces your panels with a preset arrangement", layout_dd, 16));
+    gtk_box_append(GTK_BOX(page), layout_group);
+
     gtk_box_append(GTK_BOX(page), panels_ui);
 
     GtkWidget *add_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);

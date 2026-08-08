@@ -714,6 +714,19 @@ GPtrArray *panels_create_all(GtkApplication *app) {
 }
 
 void panels_reload_all(GPtrArray *panels) {
+    GListModel *monitors = gdk_display_get_monitors(gdk_display_get_default());
+    guint n_mon = g_list_model_get_n_items(monitors);
+    if ((guint)MAX(panels_configured_count(), 1) * n_mon != panels->len) {
+        for (guint i = 0; i < panels->len; i++)
+            panel_window_free(g_ptr_array_index(panels, i));
+        g_ptr_array_set_size(panels, 0);
+        for (guint i = 0; i < n_mon; i++) {
+            GdkMonitor *mon = g_list_model_get_item(monitors, i);
+            panels_create_for_monitor(g_panel_app, mon);
+            g_object_unref(mon);
+        }
+        return;
+    }
     for (guint i = 0; i < panels->len; i++)
         panel_window_reload(g_ptr_array_index(panels, i));
 }
