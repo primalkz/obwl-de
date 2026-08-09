@@ -1,5 +1,6 @@
 #include "layer.h"
 #include "log.h"
+#include "config.h"
 
 #include <string.h>
 
@@ -62,6 +63,50 @@ ObwlEdge layer_edge_from_str(const char *s) {
     if (strcmp(s, "left")   == 0) return OBWL_EDGE_LEFT;
     if (strcmp(s, "right")  == 0) return OBWL_EDGE_RIGHT;
     return OBWL_EDGE_TOP;
+}
+
+void layer_popup_anchor(GtkWindow *win, const char *edge, int pos) {
+    ObwlEdge e = layer_edge_from_str(edge);
+    if (!edge) {
+        toml_table_t *cfg = config_load(config_path("panel.toml"));
+        toml_array_t *arr = config_array(cfg, "panels");
+        toml_table_t *main_panel = arr ? toml_table_at(arr, 0) : config_table(cfg, "panel");
+        e = layer_edge_from_str(config_str(main_panel, "edge", "top"));
+        config_free(cfg);
+    }
+    bool horiz = e == OBWL_EDGE_TOP || e == OBWL_EDGE_BOTTOM;
+    GtkLayerShellEdge side = horiz ? GTK_LAYER_SHELL_EDGE_LEFT : GTK_LAYER_SHELL_EDGE_TOP;
+    GtkLayerShellEdge end = horiz ? GTK_LAYER_SHELL_EDGE_RIGHT : GTK_LAYER_SHELL_EDGE_BOTTOM;
+    GtkLayerShellEdge edges[] = {GTK_LAYER_SHELL_EDGE_TOP, GTK_LAYER_SHELL_EDGE_BOTTOM,
+        GTK_LAYER_SHELL_EDGE_LEFT, GTK_LAYER_SHELL_EDGE_RIGHT};
+
+    for (int i = 0; i < 4; i++) {
+        gtk_layer_set_anchor(win, edges[i], false);
+        gtk_layer_set_margin(win, edges[i], 0);
+    }
+    // 0 keeps us clear of the panels exclusive zone so no hardcoded offsets
+    gtk_layer_set_exclusive_zone(win, 0);
+    gtk_layer_set_anchor(win, edges[e], true);
+    gtk_layer_set_margin(win, edges[e], 8);
+
+    if (pos == -2) return;
+    if (pos < 0) {
+        gtk_layer_set_anchor(win, end, true);
+        gtk_layer_set_margin(win, end, 8);
+        return;
+    }
+    int nat = 0, span = 0;
+    gtk_widget_measure(GTK_WIDGET(win), horiz ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL,
+        -1, NULL, &nat, NULL, NULL);
+    GdkMonitor *mon = g_list_model_get_item(gdk_display_get_monitors(gdk_display_get_default()), 0);
+    if (mon) {
+        GdkRectangle geo;
+        gdk_monitor_get_geometry(mon, &geo);
+        span = horiz ? geo.width : geo.height;
+        g_object_unref(mon);
+    }
+    gtk_layer_set_anchor(win, side, true);
+    gtk_layer_set_margin(win, side, CLAMP(pos - nat / 2, 8, MAX(8, span - nat - 8)));
 }
 
 GtkWindow *layer_overlay_new(GdkDisplay *display, double opacity) {

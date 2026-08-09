@@ -1,13 +1,12 @@
 #include "../module.h"
+#include "../panel-window.h"
 #include "../../common/ipc.h"
 
 /* just a button. it calls org.obwl.Control.Toggle over DBus so a crash in
  * obwl-control can't take the panel down with it */
 
 static void on_qs_clicked(GtkButton *btn, gpointer data) {
-    (void)btn; (void)data;
-    ipc_call("org.obwl.Control", "/org/obwl/Control",
-        "org.obwl.Control", "Toggle", NULL);
+    panel_popup_toggle(GTK_WIDGET(btn), "Control", false);
 }
 
 static GtkWidget *quick_settings_build(GtkOrientation orient, toml_table_t *opts) {

@@ -1,4 +1,5 @@
 #include "../module.h"
+#include "../panel-window.h"
 #include "../../common/ipc.h"
 
 #include <gio/gio.h>
@@ -82,9 +83,7 @@ static void on_state_changed(GDBusConnection *conn, const char *sender,
 
 // the AP list lives in the control center so don't build it twice
 static void on_btn_clicked(GtkButton *btn, gpointer data) {
-    (void)btn; (void)data;
-    ipc_call("org.obwl.Control", "/org/obwl/Control",
-        "org.obwl.Control", "Toggle", NULL);
+    panel_popup_toggle(GTK_WIDGET(btn), "Control", false);
 }
 
 static gboolean network_do_free(gpointer p) {

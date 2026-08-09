@@ -2,6 +2,7 @@
 #include "module.h"
 #include "../common/config.h"
 #include "../common/log.h"
+#include "../common/ipc.h"
 
 #include <string.h>
 
@@ -236,6 +237,9 @@ static void on_dock_pointer_leave(GtkEventControllerMotion *ctrl, gpointer data)
 }
 
 static void apply_layer_geometry(PanelWindow *p) {
+    // tall bars scale their status icons up in panel.css
+    if (p->size >= 44 && !p->dock_mode) gtk_widget_add_css_class(GTK_WIDGET(p->win), "tall");
+    else gtk_widget_remove_css_class(GTK_WIDGET(p->win), "tall");
     layer_window_set_edge(p->win, p->edge, p->size);
 
     if (!p->dock_mode) {
@@ -410,6 +414,52 @@ static gboolean apply_content_resize(gpointer data) {
         gdk_surface_request_layout(surf);
 
     return G_SOURCE_REMOVE;
+}
+
+// 0 until the child sits inside a panel
+int panel_window_thickness(GtkWidget *child) {
+    GtkWidget *win = gtk_widget_get_ancestor(child, GTK_TYPE_WINDOW);
+    PanelWindow *p = win ? g_object_get_data(G_OBJECT(win), "panel-window") : NULL;
+    return p ? p->size - (p->dock_mode ? 8 : 0) : 0;
+}
+
+// largest standard icon size that fits the panel minus about 16px of padding
+int panel_icon_size(GtkWidget *child, int want) {
+    static const int sizes[] = {48, 32, 24, 22, 16};
+    int fit = panel_window_thickness(child) - 16;
+    for (int i = 0; fit > 0 && want > fit && i < 5; i++)
+        want = sizes[i];
+    return want;
+}
+
+static void on_icon_map(GtkWidget *image) {
+    gtk_image_set_pixel_size(GTK_IMAGE(image), panel_icon_size(image, 48));
+}
+
+// size a module icon to match the taskbar once it sits in a panel
+void panel_icon_fit(GtkWidget *image) {
+    g_signal_connect(image, "map", G_CALLBACK(on_icon_map), NULL);
+}
+
+// asks org.obwl.<name> to open next to the clicked widget on this panel edge
+void panel_popup_toggle(GtkWidget *from, const char *name, bool centered) {
+    static const char *edges[] = {"top", "bottom", "left", "right"};
+    GtkWidget *win = gtk_widget_get_ancestor(from, GTK_TYPE_WINDOW);
+    PanelWindow *p = win ? g_object_get_data(G_OBJECT(win), "panel-window") : NULL;
+    if (!p) return;
+
+    int pos = -1;
+    graphene_point_t pt;
+    bool horiz = p->edge == OBWL_EDGE_TOP || p->edge == OBWL_EDGE_BOTTOM;
+    if (centered && gtk_widget_compute_point(from, win, &GRAPHENE_POINT_INIT(
+            gtk_widget_get_width(from) / 2.0f, gtk_widget_get_height(from) / 2.0f), &pt))
+        pos = (int)(horiz ? pt.x : pt.y);
+
+    char *dest = g_strdup_printf("org.obwl.%s", name);
+    char *path = g_strdup_printf("/org/obwl/%s", name);
+    ipc_call(dest, path, dest, "ToggleAt", g_variant_new("(si)", edges[p->edge], pos));
+    g_free(dest);
+    g_free(path);
 }
 
 void panel_window_queue_content_resize(GtkWidget *child) {

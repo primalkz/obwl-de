@@ -1,9 +1,9 @@
 #include <gtk/gtk.h>
 #include <gtk4-layer-shell/gtk4-layer-shell.h>
+#include "../common/layer.h"
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <string.h>
-#include <signal.h>
 
 #include "wifi.h"
 #include "bluetooth.h"
@@ -169,7 +169,17 @@ static void handle_method(GDBusConnection *conn, const char *sender,
 {
     (void)conn; (void)sender; (void)path; (void)iface; (void)data;
 
-    if      (strcmp(method, "Toggle") == 0) ctrl_toggle();
+    if (strcmp(method, "Toggle") == 0) {
+        layer_popup_anchor(g_ctrl->win, NULL, -1);
+        ctrl_toggle();
+    }
+    else if (strcmp(method, "ToggleAt") == 0) {
+        const char *edge;
+        int pos;
+        g_variant_get(params, "(&si)", &edge, &pos);
+        layer_popup_anchor(g_ctrl->win, edge, pos);
+        ctrl_toggle();
+    }
     else if (strcmp(method, "Show")   == 0) ctrl_show();
     else if (strcmp(method, "Hide")   == 0) ctrl_hide();
     else if (strcmp(method, "SetTheme") == 0) {
@@ -311,12 +321,8 @@ static void build_window(GtkApplication *app) {
     gtk_layer_init_for_window(g_ctrl->win);
     gtk_layer_set_layer(g_ctrl->win, GTK_LAYER_SHELL_LAYER_OVERLAY);
     gtk_layer_set_namespace(g_ctrl->win, "obwl-control");
-    gtk_layer_set_exclusive_zone(g_ctrl->win, -1);
     gtk_layer_set_keyboard_mode(g_ctrl->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
-    gtk_layer_set_anchor(g_ctrl->win, GTK_LAYER_SHELL_EDGE_TOP,   true);
-    gtk_layer_set_anchor(g_ctrl->win, GTK_LAYER_SHELL_EDGE_RIGHT, true);
-    gtk_layer_set_margin(g_ctrl->win, GTK_LAYER_SHELL_EDGE_TOP,   44);  // below panel
-    gtk_layer_set_margin(g_ctrl->win, GTK_LAYER_SHELL_EDGE_RIGHT, 8);
+    layer_popup_anchor(g_ctrl->win, NULL, -1);
 
     GtkCssProvider *css = gtk_css_provider_new();
     gtk_css_provider_load_from_string(css, CONTROL_CSS);

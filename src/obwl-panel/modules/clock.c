@@ -1,4 +1,5 @@
 #include "../module.h"
+#include "../panel-window.h"
 #include "../../common/config.h"
 #include "../../common/ipc.h"
 #include "../../common/log.h"

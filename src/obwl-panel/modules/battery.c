@@ -1,4 +1,5 @@
 #include "../module.h"
+#include "../panel-window.h"
 #include "../../common/config.h"
 #include "../../common/log.h"
 
@@ -182,6 +183,10 @@ static void battery_destroy(GtkWidget *widget) {
     g_idle_add_full(G_PRIORITY_LOW, battery_do_free, d, NULL);
 }
 
+static void on_click(GtkGestureClick *g, int n, double x, double y, gpointer data) {
+    panel_popup_toggle(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(g)), "Control", false);
+}
+
 static GtkWidget *battery_build(GtkOrientation orient, toml_table_t *opts) {
     BattData *d = g_new0(BattData, 1);
     d->warn_at     = (int)config_int(opts, "warn_at",     20);
@@ -198,6 +203,10 @@ static GtkWidget *battery_build(GtkOrientation orient, toml_table_t *opts) {
         gtk_box_append(GTK_BOX(d->box), d->label);
 
     gtk_widget_add_css_class(d->box, "panel-battery");
+
+    GtkGesture *click = gtk_gesture_click_new();
+    g_signal_connect(click, "released", G_CALLBACK(on_click), NULL);
+    gtk_widget_add_controller(d->box, GTK_EVENT_CONTROLLER(click));
 
     d->cancel = g_cancellable_new();
     g_object_set_data(G_OBJECT(d->box), "batt-data", d);

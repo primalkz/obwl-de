@@ -1,4 +1,5 @@
 #include "../module.h"
+#include "../panel-window.h"
 #include "../../common/ipc.h"
 
 static void on_clicked(GtkButton *btn, gpointer data) {
@@ -19,7 +20,8 @@ static GtkWidget *launcher_button_build(GtkOrientation orient, toml_table_t *opt
     // app grid drawer
     const char *icon_name = "view-app-grid-symbolic";
     GtkWidget *icon = gtk_image_new_from_icon_name(icon_name);
-    gtk_image_set_pixel_size(GTK_IMAGE(icon), 18);
+    gtk_image_set_pixel_size(GTK_IMAGE(icon), 16);
+    panel_icon_fit(icon);
     gtk_button_set_child(GTK_BUTTON(btn), icon);
 
     g_signal_connect(btn, "clicked", G_CALLBACK(on_clicked), NULL);

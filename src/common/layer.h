@@ -24,3 +24,7 @@ void layer_window_set_edge(GtkWindow *win, ObwlEdge edge, int size);
 ObwlEdge layer_edge_from_str(const char *s);
 
 GtkWindow *layer_overlay_new(GdkDisplay *display, double opacity);
+
+// pin a popup to a panel edge read from panel.toml when NULL
+// pos is the center along the edge with -1 for the far end and -2 for the middle
+void layer_popup_anchor(GtkWindow *win, const char *edge, int pos);

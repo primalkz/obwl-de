@@ -1,4 +1,5 @@
 #include "../module.h"
+#include "../panel-window.h"
 #include "../../common/config.h"
 #include "../../common/ipc.h"
 
@@ -103,9 +104,7 @@ static void start_subscription(VolumeData *d) {
 
 // the control center already has device selector and per-app volume
 static void on_btn_clicked(GtkButton *btn, gpointer data) {
-    (void)btn; (void)data;
-    ipc_call("org.obwl.Control", "/org/obwl/Control",
-        "org.obwl.Control", "Toggle", NULL);
+    panel_popup_toggle(GTK_WIDGET(btn), "Control", false);
 }
 
 static gboolean on_scroll(GtkEventControllerScroll *ctrl,

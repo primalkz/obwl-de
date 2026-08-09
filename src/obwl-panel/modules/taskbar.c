@@ -180,6 +180,7 @@ static void free_app_id(gpointer data, GClosure *closure) {
 
 // rebuild every button from the current toplevels and the pinned list
 static void rebuild_taskbar(TaskbarData *d) {
+    int icon_size = panel_icon_size(d->box, d->icon_size);
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(d->box)) != NULL)
         gtk_box_remove(GTK_BOX(d->box), child);
@@ -196,7 +197,7 @@ static void rebuild_taskbar(TaskbarData *d) {
         TopLevel *t = g_hash_table_lookup(running, d->pinned[i]);
         GtkWidget *btn = make_icon_button(d->pinned[i],
             t ? (t->title ? t->title : d->pinned[i]) : NULL,
-            t != NULL, t && t->active, d->icon_size);
+            t != NULL, t && t->active, icon_size);
         if (t)
             g_signal_connect(btn, "clicked",
                 G_CALLBACK(on_window_clicked), t);
@@ -452,6 +453,8 @@ static GtkWidget *taskbar_build(GtkOrientation orient, toml_table_t *opts) {
 
 show_pinned:
     rebuild_taskbar(d);
+    // panel thickness is only known once we sit in the window
+    g_signal_connect_swapped(d->box, "map", G_CALLBACK(rebuild_taskbar), d);
     return d->box;
 }
 

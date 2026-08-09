@@ -17,7 +17,7 @@ window.panel.bottom { border-bottom: none; border-top: 1px solid @borders; }
 window.panel.left { border-right: 1px solid @borders; border-bottom: none; }
 window.panel.right { border-left: 1px solid @borders; border-bottom: none; }
 
-.panel-box { padding: 0 2px; }
+.panel-box { padding: 0 6px; }
 
 /* adwaita styles menubutton > button with its own border that .flat doesn't reach.
  * all: unset removes it so we get one consistent look across all panel buttons. */

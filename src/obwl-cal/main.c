@@ -1,5 +1,6 @@
 #include <gtk/gtk.h>
 #include <gtk4-layer-shell/gtk4-layer-shell.h>
+#include "../common/layer.h"
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <string.h>
@@ -155,7 +156,17 @@ static void handle_method(GDBusConnection *conn, const char *sender,
     GVariant *params, GDBusMethodInvocation *inv, gpointer data)
 {
     (void)conn; (void)sender; (void)path; (void)iface; (void)data;
-    if      (strcmp(method, "Toggle") == 0) cal_toggle();
+    if (strcmp(method, "Toggle") == 0) {
+        layer_popup_anchor(g_cal->win, NULL, -2);
+        cal_toggle();
+    }
+    else if (strcmp(method, "ToggleAt") == 0) {
+        const char *edge;
+        int pos;
+        g_variant_get(params, "(&si)", &edge, &pos);
+        layer_popup_anchor(g_cal->win, edge, pos);
+        cal_toggle();
+    }
     else if (strcmp(method, "Show")   == 0) cal_show();
     else if (strcmp(method, "Hide")   == 0) cal_hide();
     else if (strcmp(method, "SetTheme")     == 0) apply_gtk_setting("gtk-theme-name", params);
@@ -176,6 +187,7 @@ static const char iface_xml[] =
     "<node>"
     "  <interface name='org.obwl.Cal'>"
     "    <method name='Toggle'/>"
+    "    <method name='ToggleAt'><arg type='s' direction='in'/><arg type='i' direction='in'/></method>"
     "    <method name='Show'/>"
     "    <method name='Hide'/>"
     "    <method name='SetTheme'><arg type='s' direction='in'/></method>"
@@ -200,11 +212,8 @@ static void build_window(GtkApplication *app) {
     gtk_layer_init_for_window(g_cal->win);
     gtk_layer_set_layer(g_cal->win, GTK_LAYER_SHELL_LAYER_OVERLAY);
     gtk_layer_set_namespace(g_cal->win, "obwl-cal");
-    gtk_layer_set_exclusive_zone(g_cal->win, -1);
     gtk_layer_set_keyboard_mode(g_cal->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
-    // TOP anchor with no left/right bias centers us under the panel clock
-    gtk_layer_set_anchor(g_cal->win, GTK_LAYER_SHELL_EDGE_TOP, true);
-    gtk_layer_set_margin(g_cal->win, GTK_LAYER_SHELL_EDGE_TOP, 44);
+    layer_popup_anchor(g_cal->win, NULL, -2);
 
     GtkCssProvider *css = gtk_css_provider_new();
     gtk_css_provider_load_from_string(css, CAL_CSS);
