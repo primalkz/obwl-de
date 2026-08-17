@@ -284,3 +284,94 @@ void generate_labwc_theme(void) {
     log_info("generated labwc theme: obwl-gtk (radius=%d, %s)",
         radius, is_dark ? "dark" : "light");
 }
+
+// gtk4 apps follow color-scheme live through the settings portal
+bool dark_style_active(void) {
+    GSettingsSchema *schema = g_settings_schema_source_lookup(
+        g_settings_schema_source_get_default(), "org.gnome.desktop.interface", true);
+    if (!schema) return false;
+    g_settings_schema_unref(schema);
+    GSettings *gs = g_settings_new("org.gnome.desktop.interface");
+    char *scheme = g_settings_get_string(gs, "color-scheme");
+    bool dark = strcmp(scheme, "prefer-dark") == 0;
+    g_free(scheme);
+    g_object_unref(gs);
+    return dark;
+}
+
+static bool theme_exists(const char *name) {
+    char *user = g_build_filename(g_get_user_data_dir(), "themes", name, NULL);
+    bool ok = g_file_test(user, G_FILE_TEST_IS_DIR);
+    g_free(user);
+    for (const char * const *d = g_get_system_data_dirs(); !ok && *d; d++) {
+        char *sys = g_build_filename(*d, "themes", name, NULL);
+        ok = g_file_test(sys, G_FILE_TEST_IS_DIR);
+        g_free(sys);
+    }
+    return ok;
+}
+
+// gtk3 ignores color-scheme so flip to the themes -dark sibling when it ships one
+static char *theme_for_style(GSettings *gs, bool dark) {
+    char *cur = g_settings_get_string(gs, "gtk-theme");
+    char *base = g_str_has_suffix(cur, "-dark") ? g_strndup(cur, strlen(cur) - 5) : g_strdup(cur);
+    char *want = dark ? g_strconcat(base, "-dark", NULL) : g_strdup(base);
+    g_free(base);
+    if (strcmp(want, cur) == 0 || !theme_exists(want)) {
+        g_free(want);
+        g_free(cur);
+        return NULL;
+    }
+    g_free(cur);
+    return want;
+}
+
+// foot holds both palettes so signal the running ones and set the start theme for new ones
+static void sync_foot(bool dark) {
+    g_spawn_command_line_async(dark ? "pkill -USR1 -x foot" : "pkill -USR2 -x foot", NULL);
+    char *path = g_build_filename(g_get_user_config_dir(), "foot", "foot.ini", NULL);
+    char *ini = NULL;
+    if (g_file_get_contents(path, &ini, NULL, NULL)) {
+        GRegex *re = g_regex_new("^initial-color-theme=.*$", G_REGEX_MULTILINE, 0, NULL);
+        char *out = g_regex_replace_literal(re, ini, -1, 0,
+            dark ? "initial-color-theme=dark" : "initial-color-theme=light", 0, NULL);
+        if (out && strcmp(out, ini) != 0) g_file_set_contents(path, out, -1, NULL);
+        g_free(out);
+        g_regex_unref(re);
+        g_free(ini);
+    }
+    g_free(path);
+}
+
+// prefer-dark in settings.ini pins apps dark forever so drop it and let color-scheme decide
+// the titlebar theme reads gtk colors so it waits for gtk to switch first
+void set_dark_style(bool dark) {
+    GSettingsSchema *schema = g_settings_schema_source_lookup(
+        g_settings_schema_source_get_default(), "org.gnome.desktop.interface", true);
+    char *theme = NULL;
+    if (schema) {
+        g_settings_schema_unref(schema);
+        GSettings *gs = g_settings_new("org.gnome.desktop.interface");
+        g_settings_set_string(gs, "color-scheme", dark ? "prefer-dark" : "default");
+        theme = theme_for_style(gs, dark);
+        if (theme) g_settings_set_string(gs, "gtk-theme", theme);
+        g_settings_sync();
+        g_object_unref(gs);
+    }
+    const char *dirs[] = {"gtk-4.0", "gtk-3.0"};
+    for (int i = 0; i < 2; i++) {
+        char *path = g_build_filename(g_get_user_config_dir(), dirs[i], "settings.ini", NULL);
+        GKeyFile *kf = g_key_file_new();
+        if (g_key_file_load_from_file(kf, path, G_KEY_FILE_KEEP_COMMENTS, NULL)) {
+            g_key_file_remove_key(kf, "Settings", "gtk-application-prefer-dark-theme", NULL);
+            if (theme) g_key_file_set_string(kf, "Settings", "gtk-theme-name", theme);
+            g_key_file_save_to_file(kf, path, NULL);
+        }
+        g_key_file_free(kf);
+        g_free(path);
+    }
+    g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", false, NULL);
+    g_free(theme);
+    sync_foot(dark);
+    g_timeout_add_once(400, (GSourceOnceFunc)generate_labwc_theme, NULL);
+}

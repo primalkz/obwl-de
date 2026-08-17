@@ -5,9 +5,11 @@ dep_m = meson.get_compiler('c').find_library('m', required: true)
 executable('obwl-control',
     'main.c',
     'wifi.c',
+    'row-menu.c',
     'bluetooth.c',
     'audio.c',
     'mpris.c',
+    '../obwl-settings/theme-gen.c',
     dependencies: [dep_common, dep_libnm, dep_m],
     install: true,
 )

@@ -11,6 +11,7 @@
 #include "mpris.h"
 #include "../common/log.h"
 #include "../common/ipc.h"
+#include "../obwl-settings/theme-gen.h"
 #include "../common/config.h"
 
 /* obwl-control: control center overlay started once by the supervisor and
@@ -59,7 +60,8 @@ typedef struct {
     BluetoothPanel *bt;
     AudioPanel     *audio;
     MprisPanel     *mpris;
-    GPid            nightlight_pid;  // wlsunset child, 0 = not running
+    GtkWindow      *nightlight;  // warm overlay or NULL when off
+    GtkWidget      *nightlight_sw;
 
     /* each section's root plus its trailing separator so Reload can flip
      * both from control.toml */
@@ -242,31 +244,123 @@ static void on_brightness_changed(GtkRange *r, gpointer data) {
     g_brightness_timer = g_timeout_add(80, brightness_apply, r);
 }
 
-static void on_nightlight_toggled(GtkSwitch *sw, gboolean state, gpointer data) {
-    (void)sw; (void)data;
-    if (state) {
-        /* wlsunset drives wlr-gamma-control. -t is the evening minimum
-         * and -T the daytime maximum */
-        const char *argv[] = {
-            "wlsunset", "-l", "48.8", "-L", "2.3",
-            "-t", "3500", "-T", "5500", NULL
-        };
-        GError *err = NULL;
-        if (!g_spawn_async(NULL, (char **)argv, NULL,
-                G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD,
-                NULL, NULL, &g_ctrl->nightlight_pid, &err)) {
-            log_warn("night light: wlsunset not found - install it first");
-            if (err) g_error_free(err);
-            gtk_switch_set_active(sw, false);
-            g_ctrl->nightlight_pid = 0;
-        }
-    } else {
-        if (g_ctrl->nightlight_pid > 0) {
-            kill(g_ctrl->nightlight_pid, SIGTERM);
-            g_spawn_close_pid(g_ctrl->nightlight_pid);
-            g_ctrl->nightlight_pid = 0;
-        }
+#define PPD "org.freedesktop.UPower.PowerProfiles"
+static const char *PROFILES[] = {"power-saver", "balanced", "performance"};
+
+static void on_profile_changed(GtkDropDown *dd, GParamSpec *p, gpointer sys) {
+    guint s = gtk_drop_down_get_selected(dd);
+    if (s >= G_N_ELEMENTS(PROFILES)) return;
+    g_dbus_connection_call(sys, PPD, "/org/freedesktop/UPower/PowerProfiles",
+        "org.freedesktop.DBus.Properties", "Set",
+        g_variant_new("(ssv)", PPD, "ActiveProfile", g_variant_new_string(PROFILES[s])),
+        NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
+}
+
+// NULL when no power-profiles-daemon or tuned-ppd is running
+static GtkWidget *power_mode_row(void) {
+    GDBusConnection *sys = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+    GVariant *r = sys ? g_dbus_connection_call_sync(sys, PPD, "/org/freedesktop/UPower/PowerProfiles",
+        "org.freedesktop.DBus.Properties", "Get", g_variant_new("(ss)", PPD, "ActiveProfile"),
+        G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, 500, NULL, NULL) : NULL;
+    if (!r) {
+        g_clear_object(&sys);
+        return NULL;
     }
+
+    GVariant *v;
+    g_variant_get(r, "(v)", &v);
+    const char *cur = g_variant_get_string(v, NULL);
+
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_widget_set_margin_start(row, 14);
+    gtk_widget_set_margin_end(row, 14);
+    gtk_widget_set_margin_top(row, 6);
+    gtk_widget_set_margin_bottom(row, 6);
+    GtkWidget *ic = gtk_image_new_from_icon_name("power-profile-balanced-symbolic");
+    gtk_image_set_pixel_size(GTK_IMAGE(ic), 16);
+    gtk_box_append(GTK_BOX(row), ic);
+    GtkWidget *lbl = gtk_label_new("Power Mode");
+    gtk_widget_add_css_class(lbl, "heading");
+    gtk_widget_set_halign(lbl, GTK_ALIGN_START);
+    gtk_widget_set_hexpand(lbl, true);
+    gtk_box_append(GTK_BOX(row), lbl);
+
+    const char *names[] = {"Power Saver", "Balanced", "Performance", NULL};
+    GtkWidget *dd = gtk_drop_down_new_from_strings(names);
+    gtk_widget_set_valign(dd, GTK_ALIGN_CENTER);
+    for (guint i = 0; i < G_N_ELEMENTS(PROFILES); i++)
+        if (strcmp(cur, PROFILES[i]) == 0) gtk_drop_down_set_selected(GTK_DROP_DOWN(dd), i);
+    g_signal_connect(dd, "notify::selected", G_CALLBACK(on_profile_changed), sys);
+    gtk_box_append(GTK_BOX(row), dd);
+
+    g_variant_unref(v);
+    g_variant_unref(r);
+    return row;
+}
+
+// dcp panels reject gamma so use a warm click through overlay instead
+static void click_through(GtkWidget *w) {
+    cairo_region_t *none = cairo_region_create();
+    gdk_surface_set_input_region(gtk_native_get_surface(GTK_NATIVE(w)), none);
+    cairo_region_destroy(none);
+}
+
+static double nightlight_opacity(void) {
+    toml_table_t *cfg = config_load(config_path("control.toml"));
+    int v = (int)config_int(config_table(cfg, "nightlight"), "strength", 16);
+    config_free(cfg);
+    return CLAMP(v, 5, 40) / 100.0;
+}
+
+static void nightlight_apply(bool state) {
+    if (state && !g_ctrl->nightlight) {
+        // shortcut: one overlay for all outputs until per monitor overlays land
+        g_ctrl->nightlight = layer_overlay_new(gdk_display_get_default(), nightlight_opacity());
+        GtkWidget *tint = gtk_window_get_child(g_ctrl->nightlight);
+        gtk_widget_remove_css_class(tint, "dim-overlay");
+        gtk_widget_add_css_class(tint, "night-overlay");
+        g_signal_connect(g_ctrl->nightlight, "realize", G_CALLBACK(click_through), NULL);
+        gtk_window_present(g_ctrl->nightlight);
+    } else if (!state && g_ctrl->nightlight) {
+        gtk_window_destroy(g_ctrl->nightlight);
+        g_ctrl->nightlight = NULL;
+    }
+}
+
+static gboolean on_nightlight_toggled(GtkSwitch *sw, gboolean state, gpointer data) {
+    (void)sw; (void)data;
+    nightlight_apply(state);
+    return false;
+}
+
+// themes pad their larger symbolic sizes so icons stay 16px and the circle gives the size
+static GtkWidget *action_icon(GtkWidget *img) {
+    GtkWidget *circle = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_add_css_class(circle, "ctrl-icon");
+    gtk_widget_set_halign(circle, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(img, GTK_ALIGN_CENTER);
+    gtk_widget_set_vexpand(img, true);
+    gtk_box_append(GTK_BOX(circle), img);
+    return circle;
+}
+
+// fixed width labels give both rows one column grid
+static GtkWidget *action_label(const char *text) {
+    GtkWidget *lbl = gtk_label_new(text);
+    gtk_widget_add_css_class(lbl, "caption");
+    gtk_label_set_wrap(GTK_LABEL(lbl), true);
+    gtk_label_set_max_width_chars(GTK_LABEL(lbl), 10);  // columns are a fifth of the panel so only real phrases wrap
+    gtk_label_set_justify(GTK_LABEL(lbl), GTK_JUSTIFY_CENTER);
+    return lbl;
+}
+
+static void top_align(GtkWidget *row) {
+    for (GtkWidget *c = gtk_widget_get_first_child(row); c; c = gtk_widget_get_next_sibling(c))
+        gtk_widget_set_valign(c, GTK_ALIGN_START);
+}
+
+static void on_dark_toggled(GtkToggleButton *btn, gpointer data) {
+    set_dark_style(gtk_toggle_button_get_active(btn));
 }
 
 static void on_dnd_toggled(GtkToggleButton *btn, gpointer data) {
@@ -421,6 +515,15 @@ static void build_window(GtkApplication *app) {
     gtk_box_append(GTK_BOX(vbox), nl_row);
     g_ctrl->sec_nightlight = nl_row;
 
+    // power mode after the display pair so it doesn't split them
+    GtkWidget *pm_row = power_mode_row();
+    if (pm_row) {
+        GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+        gtk_widget_add_css_class(sep, "ctrl-sep");
+        gtk_box_append(GTK_BOX(vbox), sep);
+        gtk_box_append(GTK_BOX(vbox), pm_row);
+    }
+
     GtkWidget *sep4 = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_widget_add_css_class(sep4, "ctrl-sep");
     gtk_box_append(GTK_BOX(vbox), sep4);
@@ -458,8 +561,25 @@ static void build_window(GtkApplication *app) {
     g_signal_connect(dnd_btn, "toggled", G_CALLBACK(on_dnd_toggled), dnd_ic);
     gtk_box_append(GTK_BOX(row1), dnd_btn);
 
+    GtkWidget *dark_btn = gtk_toggle_button_new();
+    gtk_widget_add_css_class(dark_btn, "flat");
+    gtk_widget_add_css_class(dark_btn, "ctrl-action");
+    GtkWidget *dark_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    // theme's own dark icon when it has one else ours from hicolor
+    GIcon *dark_gicon = g_themed_icon_new_from_names(
+        (char *[]){"dark-mode-symbolic", "obwl-dark-style-symbolic", NULL}, -1);
+    GtkWidget *dark_ic = gtk_image_new_from_gicon(dark_gicon);
+    g_object_unref(dark_gicon);
+    gtk_image_set_pixel_size(GTK_IMAGE(dark_ic), 16);
+    GtkWidget *dark_lbl = action_label("Dark Style");
+    gtk_box_append(GTK_BOX(dark_col), action_icon(dark_ic));
+    gtk_box_append(GTK_BOX(dark_col), dark_lbl);
+    gtk_button_set_child(GTK_BUTTON(dark_btn), dark_col);
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(dark_btn), dark_style_active());
+    g_signal_connect(dark_btn, "toggled", G_CALLBACK(on_dark_toggled), NULL);
+    gtk_box_append(GTK_BOX(row1), dark_btn);
+
     const struct { const char *icon; const char *label; const char *cmd; } top_btns[] = {
-        { "system-lock-screen-symbolic",   "Lock",       "loginctl lock-session"                        },
         { "camera-photo-symbolic",         "Screenshot", "sh -c 'grim -g \"$(slurp)\" ~/Pictures/screenshot-$(date +%Y%m%d-%H%M%S).png'" },
         { "preferences-system-symbolic",   "Settings",   "obwl-settings"                                },
         { NULL, NULL, NULL }
