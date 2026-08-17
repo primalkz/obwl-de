@@ -32,13 +32,8 @@ static GdkRGBA clamp_rgb(GdkRGBA c) {
                      CLAMP(c.blue,0,1), 1};
 }
 
-/* labwc-theme(5): window.button.hover.bg.color is ignored when a hover SVG
- * exists so the bg has to live in the SVG. a rounded rect filled with
- * BTNCOLOR keeps it theme adaptive.
- *
- * 20x20 render from a 24 viewBox so scale is 0.833. stroke 1.9 lands at
- * 1.58px and 2.4 on hover lands at 2.0px which holds up at any DPI */
-
+// labwc only picks up <name>-active and <name>-inactive svgs and ignores a bare
+// close.svg so the circle lives in the hover svg
 static void write_svg(const char *dir, const char *name, const char *svg) {
     char path[600];
     snprintf(path, sizeof(path), "%s/%s", dir, name);
@@ -46,62 +41,28 @@ static void write_svg(const char *dir, const char *name, const char *svg) {
     if (f) { fputs(svg, f); fclose(f); }
 }
 
+static void write_button(const char *dir, const char *name, const char *glyph, const char *color) {
+    static const char *files[] = {"%s-active.svg", "%s_hover-active.svg", "%s-inactive.svg", "%s_hover-inactive.svg"};
+    static const char *bg[] = {"0.10", "0.20", "0.06", "0.14"};
+    static const char *fg[] = {"1", "1", "0.55", "0.8"};
+    char buf[768], file[64];
+    for (int i = 0; i < 4; i++) {
+        snprintf(buf, sizeof(buf),
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
+            "<circle cx='12' cy='12' r='11' fill='%s' fill-opacity='%s'/>"
+            "<g stroke='%s' stroke-opacity='%s' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' fill='none'>"
+            "%s</g></svg>", color, bg[i], color, fg[i], glyph);
+        snprintf(file, sizeof(file), files[i], name);
+        write_svg(dir, file, buf);
+    }
+}
+
 static void write_button_svgs(const char *theme_dir, const char *color) {
-    char buf[1536];
-
-    snprintf(buf, sizeof(buf),
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<g stroke='%s' stroke-width='1.9' stroke-linecap='round' fill='none' opacity='0.65'>"
-        "<line x1='8' y1='8' x2='16' y2='16'/>"
-        "<line x1='16' y1='8' x2='8' y2='16'/>"
-        "</g></svg>", color);
-    write_svg(theme_dir, "close.svg", buf);
-
-    snprintf(buf, sizeof(buf),
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<rect x='1' y='1' width='22' height='22' rx='5'"
-        " fill='%s' fill-opacity='0.14'/>"
-        "<g stroke='%s' stroke-width='2.4' stroke-linecap='round' fill='none'>"
-        "<line x1='8' y1='8' x2='16' y2='16'/>"
-        "<line x1='16' y1='8' x2='8' y2='16'/>"
-        "</g></svg>", color, color);
-    write_svg(theme_dir, "close_hover-active.svg", buf);
-
-    snprintf(buf, sizeof(buf),
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<g stroke='%s' stroke-width='1.9' stroke-linecap='round'"
-        " stroke-linejoin='round' fill='none' opacity='0.65'>"
-        "<path d='M11.5 9 L9 9 L9 11.5'/>"
-        "<path d='M12.5 15 L15 15 L15 12.5'/>"
-        "</g></svg>", color);
-    write_svg(theme_dir, "max.svg", buf);
-
-    snprintf(buf, sizeof(buf),
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<rect x='1' y='1' width='22' height='22' rx='5'"
-        " fill='%s' fill-opacity='0.14'/>"
-        "<g stroke='%s' stroke-width='2.4' stroke-linecap='round'"
-        " stroke-linejoin='round' fill='none'>"
-        "<path d='M11.5 9 L9 9 L9 11.5'/>"
-        "<path d='M12.5 15 L15 15 L15 12.5'/>"
-        "</g></svg>", color, color);
-    write_svg(theme_dir, "max_hover-active.svg", buf);
-
-    snprintf(buf, sizeof(buf),
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<line x1='8' y1='12' x2='16' y2='12'"
-        " stroke='%s' stroke-width='2' stroke-linecap='round' opacity='0.65'/>"
-        "</svg>", color);
-    write_svg(theme_dir, "iconify.svg", buf);
-
-    snprintf(buf, sizeof(buf),
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24'>"
-        "<rect x='1' y='1' width='22' height='22' rx='5'"
-        " fill='%s' fill-opacity='0.14'/>"
-        "<line x1='8' y1='12' x2='16' y2='12'"
-        " stroke='%s' stroke-width='2.4' stroke-linecap='round'/>"
-        "</svg>", color, color);
-    write_svg(theme_dir, "iconify_hover-active.svg", buf);
+    write_button(theme_dir, "close", "<path d='M8.5 8.5 L15.5 15.5 M15.5 8.5 L8.5 15.5'/>", color);
+    write_button(theme_dir, "max", "<rect x='8.5' y='8.5' width='7' height='7' rx='1.5'/>", color);
+    write_button(theme_dir, "max_toggled",
+        "<rect x='10' y='7.5' width='6.5' height='6.5' rx='1.5'/><path d='M7.5 10 V15 A1.5 1.5 0 0 0 9 16.5 H14'/>", color);
+    write_button(theme_dir, "iconify", "<path d='M8.5 12 L15.5 12'/>", color);
 }
 
 void generate_labwc_theme(void) {
@@ -171,10 +132,9 @@ void generate_labwc_theme(void) {
     fprintf(f, "window.active.label.text.color:   %s\n"
                "window.inactive.label.text.color: %s\n"
                "window.label.text.justify: center\n\n", s_fg, s_fg);
-    // 0.833 from a 24 viewBox gives ~1.6px strokes at 20x20
-    fprintf(f, "window.button.width:  20\n"
-               "window.button.height: 20\n"
-               "window.button.spacing: 6\n"
+    fprintf(f, "window.button.width:  24\n"
+               "window.button.height: 24\n"
+               "window.button.spacing: 8\n"
                "window.button.hover.bg.color: transparent\n"
                "window.button.hover.bg.corner-radius: 0\n"
                "window.active.button.unpressed.image.color:   %s\n"
