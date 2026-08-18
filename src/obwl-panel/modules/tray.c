@@ -178,19 +178,27 @@ static void on_icon_name_ready(GObject *src, GAsyncResult *res, gpointer data) {
         g_variant_get(r, "(v)", &inner);
         if (inner && g_variant_is_of_type(inner, G_VARIANT_TYPE_STRING)) {
             const char *name = g_variant_get_string(inner, NULL);
-            if (name && *name) {
-                gtk_image_set_from_icon_name(GTK_IMAGE(item->icon_img), name);
+            // a missing name draws nothing so try symbolic then the pixmap
+            GtkIconTheme *theme = gtk_icon_theme_get_for_display(gtk_widget_get_display(item->icon_img));
+            char *sym = name && *name ? g_strconcat(name, "-symbolic", NULL) : NULL;
+            const char *use = !sym ? NULL
+                : gtk_icon_theme_has_icon(theme, name) ? name
+                : gtk_icon_theme_has_icon(theme, sym) ? sym : NULL;
+            if (use) {
+                gtk_image_set_from_icon_name(GTK_IMAGE(item->icon_img), use);
+                g_free(sym);
                 gtk_image_set_pixel_size(GTK_IMAGE(item->icon_img), 16);
                 g_variant_unref(inner);
                 g_variant_unref(r);
                 return;
             }
+            g_free(sym);
         }
         if (inner) g_variant_unref(inner);
         g_variant_unref(r);
     }
 
-    // no name so fall back to IconPixmap
+    // no usable name so fall back to IconPixmap
     if (!g_cancellable_is_cancelled(item->cancel))
         g_dbus_connection_call(item->bus,
             item->service, item->sni_path, DBUS_PROP, "Get",
@@ -248,6 +256,124 @@ static void on_props_changed(GDBusConnection *conn, const char *sender,
     if (props) g_variant_unref(props);
 }
 
+// com.canonical.dbusmenu what nm-applet blueman and electron apps expose
+static void dbm_append(GMenu *menu, GVariant *kids) {
+    GMenu *sec = g_menu_new();
+    GVariantIter it;
+    GVariant *cv;
+    g_variant_iter_init(&it, kids);
+    while ((cv = g_variant_iter_next_value(&it))) {
+        GVariant *c = g_variant_get_variant(cv);
+        gint32 id;
+        GVariant *props, *sub;
+        g_variant_get(c, "(i@a{sv}@av)", &id, &props, &sub);
+        const char *type = NULL, *label = "", *disp = NULL;
+        gboolean visible = TRUE, enabled = TRUE;
+        gint32 toggled = 0;
+        g_variant_lookup(props, "type", "&s", &type);
+        g_variant_lookup(props, "label", "&s", &label);
+        g_variant_lookup(props, "children-display", "&s", &disp);
+        g_variant_lookup(props, "visible", "b", &visible);
+        g_variant_lookup(props, "enabled", "b", &enabled);
+        g_variant_lookup(props, "toggle-state", "i", &toggled);
+
+        if (!visible) {
+        } else if (type && strcmp(type, "separator") == 0) {
+            g_menu_append_section(menu, NULL, G_MENU_MODEL(sec));
+            g_object_unref(sec);
+            sec = g_menu_new();
+        } else if (disp && strcmp(disp, "submenu") == 0) {
+            GMenu *m = g_menu_new();
+            dbm_append(m, sub);
+            g_menu_append_submenu(sec, label, G_MENU_MODEL(m));
+            g_object_unref(m);
+        } else {
+            char *text = toggled == 1 ? g_strconcat("✓ ", label, NULL) : g_strdup(label);
+            GMenuItem *mi = g_menu_item_new(text, NULL);
+            // an unknown action name greys the row out
+            g_menu_item_set_action_and_target_value(mi, enabled ? "dbm.click" : "dbm.off",
+                g_variant_new_int32(id));
+            g_menu_append_item(sec, mi);
+            g_object_unref(mi);
+            g_free(text);
+        }
+        g_variant_unref(props);
+        g_variant_unref(sub);
+        g_variant_unref(c);
+        g_variant_unref(cv);
+    }
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(sec));
+    g_object_unref(sec);
+}
+
+static void on_dbm_click(GSimpleAction *a, GVariant *id, gpointer data) {
+    TrayItem *item = data;
+    const char *menu_path = g_object_get_data(G_OBJECT(a), "menu-path");
+    g_dbus_connection_call(item->bus, item->service, menu_path,
+        "com.canonical.dbusmenu", "Event",
+        g_variant_new("(isvu)", g_variant_get_int32(id), "clicked", g_variant_new_int32(0), 0),
+        NULL, G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL, NULL);
+}
+
+// actions fire after the popover closes so it has to stay parented until idle
+static void unparent_later(GtkWidget *pop) {
+    g_idle_add_once((GSourceOnceFunc)gtk_widget_unparent, pop);
+}
+
+// false when the item has no dbusmenu so the caller can fall back
+static bool show_dbusmenu(TrayItem *item, bool only_if_menu_item) {
+    GVariant *all = g_dbus_connection_call_sync(item->bus, item->service, item->sni_path,
+        "org.freedesktop.DBus.Properties", "GetAll", g_variant_new("(s)", SNI_IFACE),
+        G_VARIANT_TYPE("(a{sv})"), G_DBUS_CALL_FLAGS_NONE, 500, NULL, NULL);
+    if (!all) return false;
+    GVariant *props = g_variant_get_child_value(all, 0);
+    const char *menu_path = NULL;
+    gboolean is_menu = TRUE;  // ayatana items skip ItemIsMenu and are menu only
+    g_variant_lookup(props, "Menu", "&o", &menu_path);
+    g_variant_lookup(props, "ItemIsMenu", "b", &is_menu);
+    GVariant *layout = NULL;
+    if (menu_path && (is_menu || !only_if_menu_item)) {
+        g_dbus_connection_call(item->bus, item->service, menu_path, "com.canonical.dbusmenu",
+            "AboutToShow", g_variant_new("(i)", 0), NULL, G_DBUS_CALL_FLAGS_NONE, 500, NULL, NULL, NULL);
+        layout = g_dbus_connection_call_sync(item->bus, item->service, menu_path,
+            "com.canonical.dbusmenu", "GetLayout",
+            g_variant_new("(ii@as)", 0, -1, g_variant_new_strv(NULL, 0)),
+            G_VARIANT_TYPE("(u(ia{sv}av))"), G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL);
+    }
+    if (!layout) {
+        g_variant_unref(props);
+        g_variant_unref(all);
+        return false;
+    }
+
+    GVariant *kids;
+    g_variant_get(layout, "(u(i@a{sv}@av))", NULL, NULL, NULL, &kids);
+    GMenu *menu = g_menu_new();
+    dbm_append(menu, kids);
+
+    GSimpleActionGroup *group = g_simple_action_group_new();
+    GSimpleAction *click = g_simple_action_new("click", G_VARIANT_TYPE_INT32);
+    g_object_set_data_full(G_OBJECT(click), "menu-path", g_strdup(menu_path), g_free);
+    g_signal_connect(click, "activate", G_CALLBACK(on_dbm_click), item);
+    g_action_map_add_action(G_ACTION_MAP(group), G_ACTION(click));
+
+    GtkWidget *pop = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
+    gtk_widget_insert_action_group(pop, "dbm", G_ACTION_GROUP(group));
+    gtk_popover_set_has_arrow(GTK_POPOVER(pop), false);
+    g_signal_connect(pop, "closed", G_CALLBACK(unparent_later), NULL);
+    gtk_widget_set_parent(pop, item->button);
+    gtk_popover_popup(GTK_POPOVER(pop));
+
+    g_object_unref(click);
+    g_object_unref(group);
+    g_object_unref(menu);
+    g_variant_unref(kids);
+    g_variant_unref(layout);
+    g_variant_unref(props);
+    g_variant_unref(all);
+    return true;
+}
+
 static void on_left_click(GtkGestureClick *gesture, int n, double x, double y, gpointer data) {
     (void)n;
     TrayItem *item = data;
@@ -263,6 +389,7 @@ static void on_left_click(GtkGestureClick *gesture, int n, double x, double y, g
             sx = wx; sy = wy;
         }
     }
+    if (show_dbusmenu(item, true)) return;
     g_dbus_connection_call(item->bus,
         item->service, item->sni_path, SNI_IFACE, "Activate",
         g_variant_new("(ii)", (int)sx, (int)sy),
@@ -284,6 +411,7 @@ static void on_right_click(GtkGestureClick *gesture, int n, double x, double y, 
             sx = wx; sy = wy;
         }
     }
+    if (show_dbusmenu(item, false)) return;
     g_dbus_connection_call(item->bus,
         item->service, item->sni_path, SNI_IFACE, "ContextMenu",
         g_variant_new("(ii)", (int)sx, (int)sy),
