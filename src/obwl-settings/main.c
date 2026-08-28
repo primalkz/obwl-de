@@ -83,7 +83,7 @@ static void write_toml_str(const char *path, const char *section,
     char *sk  = g_strdup_printf("%s ", key);
     char *nl  = g_strdup_printf("%s = \"%s\"", key, value);
     GString *out = g_string_new("");
-    char **lines = g_strsplit(contents, "\n", -1);
+    char **lines = g_strsplit(g_strchomp(contents), "\n", -1);
     bool in_sec = !section, found = !section, wrote = false;
 
     for (int i = 0; lines[i]; i++) {
@@ -118,11 +118,11 @@ static void write_toml_str(const char *path, const char *section,
     g_string_free(out, true);
 }
 
-static void write_toml_int(const char *path, const char *section,
-    const char *key, int value)
+// value goes in verbatim so ints and bools share one writer
+static void write_toml_raw(const char *path, const char *section,
+    const char *key, const char *value)
 {
-    char buf[32]; snprintf(buf, sizeof(buf), "%d", value);
-    char *nl = g_strdup_printf("%s = %s", key, buf);
+    char *nl = g_strdup_printf("%s = %s", key, value);
     char *contents = NULL;
     g_file_get_contents(path, &contents, NULL, NULL);
     if (!contents) contents = g_strdup("");
@@ -132,7 +132,7 @@ static void write_toml_int(const char *path, const char *section,
 
     char *sk  = g_strdup_printf("%s ", key);
     GString *out = g_string_new("");
-    char **lines = g_strsplit(contents, "\n", -1);
+    char **lines = g_strsplit(g_strchomp(contents), "\n", -1);
     bool in_sec = !section, found = !section, wrote = false;
 
     for (int i = 0; lines[i]; i++) {
@@ -167,6 +167,14 @@ static void write_toml_int(const char *path, const char *section,
     g_string_free(out, true);
 }
 
+static void write_toml_int(const char *path, const char *section,
+    const char *key, int value)
+{
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%d", value);
+    write_toml_raw(path, section, key, buf);
+}
+
 // key=value into an ini file under [Settings]
 static void write_ini_setting(const char *path, const char *key, const char *value) {
     char *contents = NULL;
@@ -177,7 +185,7 @@ static void write_ini_setting(const char *path, const char *key, const char *val
     char *sk2 = g_strdup_printf("%s =", key);
     char *nl  = g_strdup_printf("%s=%s", key, value);
     GString *out = g_string_new("");
-    char **lines = g_strsplit(contents, "\n", -1);
+    char **lines = g_strsplit(g_strchomp(contents), "\n", -1);
     bool wrote = false;
 
     for (int i = 0; lines[i]; i++) {
@@ -212,7 +220,7 @@ static void write_gtkrc2_setting(const char *key, const char *value) {
     char *pattern = g_strdup_printf("%s=", key);
     char *line    = g_strdup_printf("%s=\"%s\"", key, value);
     GString *out  = g_string_new("");
-    char **lines  = g_strsplit(contents, "\n", -1);
+    char **lines  = g_strsplit(g_strchomp(contents), "\n", -1);
     bool wrote    = false;
 
     for (int i = 0; lines[i]; i++) {
@@ -1156,7 +1164,7 @@ static void write_toml_panels_key(const char *path, int idx,
     if (!contents) return;
 
     GString *out = g_string_new("");
-    char **lines = g_strsplit(contents, "\n", -1);
+    char **lines = g_strsplit(g_strchomp(contents), "\n", -1);
     char *sk = g_strdup_printf("%s ", key);
     int cur_block = -1;
     bool in_target = false, wrote = false;
