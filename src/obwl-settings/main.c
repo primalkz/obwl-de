@@ -239,8 +239,31 @@ static void write_gtkrc2_setting(const char *key, const char *value) {
     g_string_free(out, true);
 }
 
+// the settings portal beats settings.ini so fonts and themes need this too
+static void write_gsetting(const char *key, const char *value) {
+    static const char *map[][2] = {
+        {"gtk-theme-name", "gtk-theme"}, {"gtk-icon-theme-name", "icon-theme"},
+        {"gtk-font-name", "font-name"}, {"gtk-cursor-theme-name", "cursor-theme"},
+    };
+    GSettingsSchema *schema = g_settings_schema_source_lookup(
+        g_settings_schema_source_get_default(), "org.gnome.desktop.interface", true);
+    if (!schema) return;
+    g_settings_schema_unref(schema);
+
+    GSettings *gs = g_settings_new("org.gnome.desktop.interface");
+    for (guint i = 0; i < G_N_ELEMENTS(map); i++)
+        if (strcmp(key, map[i][0]) == 0) g_settings_set_string(gs, map[i][1], value);
+    if (strcmp(key, "gtk-cursor-theme-size") == 0)
+        g_settings_set_int(gs, "cursor-size", atoi(value));
+    if (strcmp(key, "gtk-application-prefer-dark-theme") == 0)
+        g_settings_set_string(gs, "color-scheme", atoi(value) ? "prefer-dark" : "default");
+    g_settings_sync();
+    g_object_unref(gs);
+}
+
 // settings.ini. the same keys carry over to GTK3 and GTK2
 static void write_gtk_setting(const char *key, const char *value) {
+    write_gsetting(key, value);
     const char *home = getenv("HOME") ?: "/tmp";
     char path4[512], path3[512];
 
