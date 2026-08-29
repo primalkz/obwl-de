@@ -2325,12 +2325,66 @@ static void disp_ctx_free(gpointer p) {
     g_free(c);
 }
 
+// wlr-randr dies with the session so mirror it into kanshi
+// shortcut: one profile per output so multi monitor layouts are not saved
+static void save_output(const char *name, const char *key, const char *val) {
+    char *path = g_build_filename(g_get_user_config_dir(), "kanshi", "config", NULL);
+    char *contents = NULL;
+    if (!g_file_get_contents(path, &contents, NULL, NULL)) contents = g_strdup("");
+    bool flag = strcmp(key, "enable") == 0;
+    char *item = flag ? g_strdup(val) : g_strdup_printf("%s %s", key, val);
+    char *head = g_strdup_printf("profile obwl-%s {", name);
+    char **lines = g_strsplit(g_strchomp(contents), "\n", -1);
+    GString *out = g_string_new("");
+    bool found = false;
+
+    for (int i = 0; lines[i]; i++) {
+        g_string_append_printf(out, "%s\n", lines[i]);
+        if (strcmp(lines[i], head) != 0 || !lines[i + 1]) continue;
+        found = true;
+        char **tok = g_strsplit(g_strstrip(lines[++i]), " ", -1);
+        GString *ln = g_string_new("    output");
+        bool set = false;
+        for (int t = 1; tok[t]; t++) {
+            bool is_flag = !strcmp(tok[t], "enable") || !strcmp(tok[t], "disable");
+            if ((flag && is_flag) || (!flag && !strcmp(tok[t], key) && tok[t + 1])) {
+                g_string_append_printf(ln, " %s", item);
+                t += !flag;
+                set = true;
+            } else {
+                g_string_append_printf(ln, " %s", tok[t]);
+            }
+        }
+        if (!set) g_string_append_printf(ln, " %s", item);
+        g_string_append_printf(out, "%s\n", ln->str);
+        g_string_free(ln, true);
+        g_strfreev(tok);
+    }
+    if (!found)
+        g_string_append_printf(out, "%s%s\n    output \"%s\" %s\n}\n",
+            out->len > 1 ? "\n" : "", head, name, item);
+
+    char *dir = g_path_get_dirname(path);
+    g_mkdir_with_parents(dir, 0755);
+    g_file_set_contents(path, out->str, -1, NULL);
+    g_free(dir);
+    g_strfreev(lines);
+    g_string_free(out, true);
+    g_free(head);
+    g_free(item);
+    g_free(contents);
+    g_free(path);
+}
+
 static void on_disp_scale(GtkSpinButton *s, gpointer data) {
     DispCtx *c = data;
     char cmd[256];
     snprintf(cmd, sizeof(cmd), "wlr-randr --output %s --scale %.2f",
         c->name, gtk_spin_button_get_value(s));
     g_spawn_command_line_async(cmd, NULL);
+    char val[16];
+    g_ascii_formatd(val, sizeof(val), "%.2f", gtk_spin_button_get_value(s));
+    save_output(c->name, "scale", val);
 }
 
 static void on_disp_mode(GtkDropDown *dd, GParamSpec *p, gpointer data) {
@@ -2342,6 +2396,7 @@ static void on_disp_mode(GtkDropDown *dd, GParamSpec *p, gpointer data) {
     snprintf(cmd, sizeof(cmd), "wlr-randr --output %s --mode %s",
         c->name, gtk_string_object_get_string(o));
     g_spawn_command_line_async(cmd, NULL);
+    save_output(c->name, "mode", gtk_string_object_get_string(o));
 }
 
 static void on_disp_enabled(GtkSwitch *sw, GParamSpec *p, gpointer data) {
@@ -2351,6 +2406,7 @@ static void on_disp_enabled(GtkSwitch *sw, GParamSpec *p, gpointer data) {
     snprintf(cmd, sizeof(cmd), "wlr-randr --output %s --%s",
         c->name, gtk_switch_get_active(sw) ? "on" : "off");
     g_spawn_command_line_async(cmd, NULL);
+    save_output(c->name, "enable", gtk_switch_get_active(sw) ? "enable" : "disable");
 }
 
 // controls for one output, modes is a deduped WxH list owned here
@@ -2361,7 +2417,7 @@ static void displays_add_output(GtkWidget *page, const char *name,
     GtkWidget *g = make_group();
 
     if (g_list_model_get_n_items(G_LIST_MODEL(modes)) > 0) {
-        GtkWidget *dd = gtk_drop_down_new(G_LIST_MODEL(modes), NULL);
+        GtkWidget *dd = new_dd(G_LIST_MODEL(modes));
         gtk_drop_down_set_selected(GTK_DROP_DOWN(dd), cur_mode);
         DispCtx *c = g_new0(DispCtx, 1); c->name = g_strdup(name);
         g_object_set_data_full(G_OBJECT(dd), "d", c, disp_ctx_free);
@@ -2371,7 +2427,7 @@ static void displays_add_output(GtkWidget *page, const char *name,
         g_object_unref(modes);
     }
 
-    GtkWidget *sc = gtk_spin_button_new_with_range(0.5, 3.0, 0.25);
+    GtkWidget *sc = new_spin(0.5, 3.0, 0.25);
     gtk_spin_button_set_digits(GTK_SPIN_BUTTON(sc), 2);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(sc), scale);
     DispCtx *cs = g_new0(DispCtx, 1); cs->name = g_strdup(name);
