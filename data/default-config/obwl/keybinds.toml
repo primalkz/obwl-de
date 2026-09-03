@@ -67,5 +67,9 @@ key    = "Print"
 action = "screenshot-region"
 
 [[binds]]
+key    = "Super-Shift-s"
+action = "screenshot-region"
+
+[[binds]]
 key    = "Super-Print"
 action = "screenshot-full"

@@ -63,6 +63,7 @@ obwl_kill
 
 # build binaries path - every component in a single PATH prefix list
 BINPATH="\
+$REPO/scripts:\
 $BUILD/src/obwl-panel:\
 $BUILD/src/obwl-wallpaper:\
 $BUILD/src/obwl-launcher:\

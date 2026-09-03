@@ -1,0 +1,8 @@
+#!/bin/sh
+# region to file and clipboard like super+shift+s on other desktops
+dir="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"
+mkdir -p "$dir"
+f="$dir/$(date +%s).png"
+grim -g "$(slurp)" "$f" || exit 1
+wl-copy --type image/png < "$f"
+notify-send -i "$f" "Screenshot copied" "Saved to $f"

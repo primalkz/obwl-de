@@ -163,12 +163,17 @@
     <!-- screenshots -->
     <keybind key="Print">
       <action name="Execute">
-        <command>grim -g "$(slurp)" - | wl-copy</command>
+        <command>obwl-snip</command>
+      </action>
+    </keybind>
+    <keybind key="W-S-s">
+      <action name="Execute">
+        <command>obwl-snip</command>
       </action>
     </keybind>
     <keybind key="W-Print">
       <action name="Execute">
-        <command>grim - | wl-copy</command>
+        <command>sh -c "grim - | wl-copy"</command>
       </action>
     </keybind>
 

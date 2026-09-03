@@ -633,6 +633,8 @@ static void build_window(GtkApplication *app) {
     const struct { const char *icon; const char *label; const char *cmd; } bot_btns[] = {
         /* labwc --exit makes the compositor quit which SIGTERMs
          * obwl-session-children and unwinds the session cleanly */
+        { "selection-mode-symbolic",       "Snip",       "obwl-snip"                                    },
+        { "system-lock-screen-symbolic",   "Lock",       "loginctl lock-session"                        },
         { "system-log-out-symbolic",       "Log Out",    "labwc --exit"                                 },
         { "system-reboot-symbolic",        "Reboot",
           "dbus-send --system --print-reply --dest=org.freedesktop.login1 "
