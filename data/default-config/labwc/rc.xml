@@ -131,7 +131,7 @@
     </keybind>
     <keybind key="W-Return">
       <action name="Execute">
-        <command>sh -c "foot || alacritty || kitty || xterm"</command>
+        <command>sh -c "exec $(command -v foot alacritty kitty xterm | head -n1)"</command>
       </action>
     </keybind>
     <keybind key="W-e">
