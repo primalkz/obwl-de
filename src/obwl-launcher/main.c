@@ -199,11 +199,14 @@ static void populate_spotlight(const char *query) {
         gtk_widget_set_valign(icon_bg, GTK_ALIGN_CENTER);
         GtkWidget *icon = gtk_image_new_from_icon_name(e->icon);
         gtk_image_set_pixel_size(GTK_IMAGE(icon), 28);
+        gtk_widget_set_vexpand(icon, true);
+        gtk_widget_set_vexpand(icon_bg, false);  // fill the tile without stretching the grid
         gtk_box_append(GTK_BOX(icon_bg), icon);
         gtk_box_append(GTK_BOX(row_box), icon_bg);
 
         GtkWidget *text_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
         gtk_widget_set_hexpand(text_box, true);
+        gtk_widget_set_valign(text_box, GTK_ALIGN_CENTER);
         GtkWidget *name_label = gtk_label_new(e->name);
         gtk_widget_set_halign(name_label, GTK_ALIGN_START);
         gtk_widget_add_css_class(name_label, "launcher-app-name");
@@ -259,8 +262,9 @@ static void populate_grid(const char *query) {
         g_signal_connect(btn, "clicked", G_CALLBACK(on_grid_app_clicked), e);
 
         GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        // top aligned so a two line name does not push its row's icons apart
+        gtk_widget_set_valign(col, GTK_ALIGN_START);
         gtk_widget_set_halign(col, GTK_ALIGN_CENTER);
-        gtk_widget_set_valign(col, GTK_ALIGN_CENTER);
 
         GtkWidget *icon_bg = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_widget_add_css_class(icon_bg, "launcher-grid-icon-bg");
@@ -268,6 +272,8 @@ static void populate_grid(const char *query) {
         GtkWidget *icon = gtk_image_new_from_icon_name(e->icon);
         gtk_image_set_pixel_size(GTK_IMAGE(icon), icon_sz);
         gtk_widget_set_halign(icon, GTK_ALIGN_CENTER);
+        gtk_widget_set_vexpand(icon, true);
+        gtk_widget_set_vexpand(icon_bg, false);  // fill the tile without stretching the grid
         gtk_box_append(GTK_BOX(icon_bg), icon);
         gtk_box_append(GTK_BOX(col), icon_bg);
 
@@ -315,10 +321,50 @@ static void on_search_activate(GtkSearchEntry *entry, gpointer data) {
         on_row_activated(GTK_LIST_BOX(g_state->results_box), row, NULL);
 }
 
+static int focused_result(GtkWidget **cur_out) {
+    bool grid = GTK_IS_FLOW_BOX(g_state->results_box);
+    GtkWidget *focus = gtk_root_get_focus(GTK_ROOT(g_state->win));
+    GtkWidget *cur = focus ? gtk_widget_get_ancestor(focus,
+        grid ? GTK_TYPE_FLOW_BOX_CHILD : GTK_TYPE_LIST_BOX_ROW) : NULL;
+    if (cur_out) *cur_out = cur;
+    if (!cur) return -1;
+    return grid ? gtk_flow_box_child_get_index(GTK_FLOW_BOX_CHILD(cur))
+                : gtk_list_box_row_get_index(GTK_LIST_BOX_ROW(cur));
+}
+
+// anything off either end lands back in the search box so focus always cycles
+static void focus_result(GtkWidget *next) {
+    if (!next) {
+        gtk_widget_grab_focus(g_state->search_entry);
+    } else if (GTK_IS_FLOW_BOX_CHILD(next)) {
+        gtk_widget_grab_focus(gtk_flow_box_child_get_child(GTK_FLOW_BOX_CHILD(next)));
+    } else {
+        gtk_list_box_select_row(GTK_LIST_BOX(g_state->results_box), GTK_LIST_BOX_ROW(next));
+        gtk_widget_grab_focus(next);
+    }
+}
+
+static GtkWidget *result_at(int idx) {
+    GtkWidget *box = g_state->results_box;
+    if (idx < 0) return NULL;
+    return GTK_IS_FLOW_BOX(box)
+        ? GTK_WIDGET(gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(box), idx))
+        : GTK_WIDGET(gtk_list_box_get_row_at_index(GTK_LIST_BOX(box), idx));
+}
+
+// the cell above or below found by position since rows reflow
+static GtkWidget *grid_vertical(GtkWidget *cur, int dir) {
+    graphene_rect_t r;
+    if (!gtk_widget_compute_bounds(cur, g_state->results_box, &r)) return NULL;
+    double y = dir > 0 ? r.origin.y + r.size.height + 9 : r.origin.y - 9;
+    return GTK_WIDGET(gtk_flow_box_get_child_at_pos(GTK_FLOW_BOX(g_state->results_box),
+        r.origin.x + r.size.width / 2, y));
+}
+
 static gboolean on_key_press(GtkEventControllerKey *ctrl,
     guint keyval, guint keycode, GdkModifierType mods, gpointer data)
 {
-    (void)ctrl; (void)keycode; (void)mods; (void)data;
+    (void)ctrl; (void)keycode; (void)data;
 
     if (keyval == GDK_KEY_Escape) {
         gtk_widget_set_visible(GTK_WIDGET(g_state->win), false);
@@ -327,9 +373,55 @@ static gboolean on_key_press(GtkEventControllerKey *ctrl,
         return GDK_EVENT_STOP;
     }
 
-    if (keyval == GDK_KEY_Down || keyval == GDK_KEY_Up) {
+    GtkWidget *cur = NULL;
+    int idx = focused_result(&cur);
+    bool grid = GTK_IS_FLOW_BOX(g_state->results_box);
+
+    if (keyval == GDK_KEY_Tab || keyval == GDK_KEY_ISO_Left_Tab) {
+        int dir = keyval == GDK_KEY_Tab ? 1 : -1;
+        focus_result(idx < 0 && dir < 0 ? NULL : result_at(idx < 0 ? 0 : idx + dir));
+        return GDK_EVENT_STOP;
+    }
+
+    if (grid && (keyval == GDK_KEY_Down || keyval == GDK_KEY_Up)) {
+        int dir = keyval == GDK_KEY_Down ? 1 : -1;
+        if (cur) {
+            GtkWidget *next = grid_vertical(cur, dir);
+            if (next || dir < 0) focus_result(next);
+        } else if (dir > 0) {
+            focus_result(result_at(0));
+        }
+        return GDK_EVENT_STOP;
+    }
+
+    // in the search box left and right still move the text cursor
+    if (grid && cur && (keyval == GDK_KEY_Left || keyval == GDK_KEY_Right)) {
+        focus_result(result_at(idx + (keyval == GDK_KEY_Right ? 1 : -1)));
+        return GDK_EVENT_STOP;
+    }
+
+    if (!grid && (keyval == GDK_KEY_Down || keyval == GDK_KEY_Up)) {
         gtk_widget_grab_focus(g_state->results_box);
         return GDK_EVENT_PROPAGATE;
+    }
+
+    // typing while an app is focused keeps searching instead of going nowhere
+    gunichar ch = gdk_keyval_to_unicode(keyval);
+    bool plain = !(mods & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK));
+    if (cur && plain && (keyval == GDK_KEY_BackSpace || (ch && g_unichar_isprint(ch)))) {
+        GtkEditable *e = GTK_EDITABLE(g_state->search_entry);
+        gtk_widget_grab_focus(g_state->search_entry);
+        int len = g_utf8_strlen(gtk_editable_get_text(e), -1);
+        if (keyval == GDK_KEY_BackSpace) {
+            if (len) gtk_editable_delete_text(e, len - 1, len);
+        } else {
+            char buf[8];
+            int pos = len;
+            buf[g_unichar_to_utf8(ch, buf)] = 0;
+            gtk_editable_insert_text(e, buf, -1, &pos);
+        }
+        gtk_editable_set_position(e, -1);
+        return GDK_EVENT_STOP;
     }
 
     return GDK_EVENT_PROPAGATE;
@@ -366,13 +458,14 @@ static void build_launcher_window(GtkApplication *app) {
         "}"
         "window.launcher .launcher-search {"
         "  all: unset;"
-        "  font-size: 20px;"
+        "  font-size: 1.5em;"
         "  font-weight: 400;"
-        // 10px left clears the ~18px internal icon GtkSearchEntry draws
         "  padding: 16px 4px 14px 10px;"
         "  color: @theme_fg_color;"
         "  caret-color: @theme_selected_bg_color;"
         "}"
+        // all: unset drops the gap between the search icon and the text
+        "window.launcher .launcher-search > image:first-child { margin-right: 12px; }"
         "window.launcher .launcher-search placeholder {"
         "  color: alpha(@theme_fg_color, 0.25);"
         "}"
@@ -425,18 +518,18 @@ static void build_launcher_window(GtkApplication *app) {
         "  background: alpha(@theme_selected_bg_color, 0.20);"
         "}"
         "window.launcher .launcher-app-name {"
-        "  font-size: 13.5px;"
+        "  font-size: 1.1em;"
         "  font-weight: 500;"
         "  color: @theme_fg_color;"
         "}"
         "window.launcher .launcher-app-sub {"
-        "  font-size: 11px;"
+        "  font-size: 0.9em;"
         "  color: @theme_fg_color;"
         "  opacity: 0.45;"
         "  margin-top: 1px;"
         "}"
         "window.launcher .launcher-hint {"
-        "  font-size: 10px;"
+        "  font-size: 0.85em;"
         "  color: @theme_selected_bg_color;"
         "  opacity: 0;"
         "  padding: 2px 6px;"
@@ -459,7 +552,8 @@ static void build_launcher_window(GtkApplication *app) {
         "  min-width: 84px;"
         "  transition: background-color 80ms ease;"
         "}"
-        "window.launcher .launcher-grid-item:hover {"
+        "window.launcher .launcher-grid-item:hover,"
+        "window.launcher .launcher-grid-item:focus-visible {"
         "  background: alpha(@theme_fg_color, 0.07);"
         "}"
         "window.launcher .launcher-grid-icon-bg {"
@@ -470,7 +564,7 @@ static void build_launcher_window(GtkApplication *app) {
         "  padding: 4px;"
         "}"
         "window.launcher .launcher-grid-label {"
-        "  font-size: 11px;"
+        "  font-size: 0.95em;"
         "  color: @theme_fg_color;"
         "  margin-top: 8px;"
         "  line-height: 1.35;"
@@ -557,6 +651,8 @@ static void build_launcher_window(GtkApplication *app) {
 
     GtkEventController *key = gtk_event_controller_key_new();
     g_signal_connect(key, "key-pressed", G_CALLBACK(on_key_press), NULL);
+    // capture so escape beats the search entry which eats it for stop-search
+    gtk_event_controller_set_propagation_phase(key, GTK_PHASE_CAPTURE);
     gtk_widget_add_controller(GTK_WIDGET(g_state->win), key);
 
     g_signal_connect(g_state->win, "notify::is-active",
