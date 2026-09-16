@@ -124,21 +124,17 @@ window.panel .panel-tray-item image {
 
 .panel-qs-btn { padding: 4px 8px; border-radius: 6px; }
 
-/* popover styling - elevated card that floats apart from the panel bar.
- * mix with fg at 6% gives a slight lift over @theme_bg_color (the panel bg).
- * single border + outer shadow: eliminates the double-border that GTK themes
- * add at THEME priority (200). our APPLICATION priority (600) overrides them. */
-popover.background {
+/* style contents not the outer node or the theme card shows behind ours */
+popover.background { background: none; border: none; box-shadow: none; }
+popover.background > contents,
+popover.background > arrow {
     background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);
-    border-radius: 14px;
     border: 1px solid alpha(@theme_fg_color, 0.12);
-    /* drop shadows stay black on every theme: a fg-based shadow turns into a
-     * white glow on dark themes and paints the square surface corners that
-     * lie outside the border-radius. inset highlight is clipped, fg is fine */
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.40),
-                0 2px 6px rgba(0, 0, 0, 0.24),
-                inset 0 1px 0 alpha(@theme_fg_color, 0.06);
-    outline: none;
+}
+popover.background > contents {
+    border-radius: 14px;
+    padding: 6px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.40), 0 2px 6px rgba(0, 0, 0, 0.24);
 }
 popover.background .boxed-list,
 popover.background listbox.boxed-list {
@@ -147,7 +143,6 @@ popover.background listbox.boxed-list {
     background: transparent;
     border-radius: 0;
 }
-popover.background > contents { padding: 0; }
 
 /* ensure all popover text reads against the elevated surface */
 popover.background * { color: @theme_fg_color; }

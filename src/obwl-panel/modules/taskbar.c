@@ -2,6 +2,7 @@
 #include "../panel-window.h"
 #include "../../common/config.h"
 #include "../../common/log.h"
+#include "../../common/ipc.h"
 
 #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
 #include <gdk/wayland/gdkwayland.h>
@@ -110,6 +111,8 @@ static GDesktopAppInfo *find_app_info(const char *app_id) {
     return info;
 }
 
+static void on_app_menu(GtkGestureClick *g, int n, double x, double y, gpointer data);
+
 static GtkWidget *make_icon_button(const char *app_id, const char *tooltip,
     bool running, bool active, int icon_size)
 {
@@ -117,9 +120,8 @@ static GtkWidget *make_icon_button(const char *app_id, const char *tooltip,
     gtk_widget_add_css_class(btn, "panel-taskbar-btn");
     gtk_widget_add_css_class(btn, "flat");
     if (active) gtk_widget_add_css_class(btn, "active");
-
-    GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-    gtk_widget_set_halign(col, GTK_ALIGN_CENTER);
+    // css draws the running dot so it never shifts the icon off center
+    if (running) gtk_widget_add_css_class(btn, "running");
 
     GDesktopAppInfo *info = find_app_info(app_id);
     GtkWidget *icon;
@@ -131,18 +133,14 @@ static GtkWidget *make_icon_button(const char *app_id, const char *tooltip,
         icon = gtk_image_new_from_icon_name("application-x-executable-symbolic");
     }
     gtk_image_set_pixel_size(GTK_IMAGE(icon), icon_size > 0 ? icon_size : TASKBAR_ICON_SIZE_DEFAULT);
-    gtk_widget_set_halign(icon, GTK_ALIGN_CENTER);
-    gtk_box_append(GTK_BOX(col), icon);
+    gtk_button_set_child(GTK_BUTTON(btn), icon);
 
-    if (running) {
-        GtkWidget *dot = gtk_label_new("•");
-        gtk_widget_add_css_class(dot, "taskbar-dot");
-        if (active) gtk_widget_add_css_class(dot, "active");
-        gtk_widget_set_halign(dot, GTK_ALIGN_CENTER);
-        gtk_box_append(GTK_BOX(col), dot);
-    }
-
-    gtk_button_set_child(GTK_BUTTON(btn), col);
+    char *id = g_strdup(app_id);
+    g_object_set_data_full(G_OBJECT(btn), "app-id", id, g_free);
+    GtkGesture *rc = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(rc), GDK_BUTTON_SECONDARY);
+    g_signal_connect(rc, "pressed", G_CALLBACK(on_app_menu), id);
+    gtk_widget_add_controller(btn, GTK_EVENT_CONTROLLER(rc));
     if (tooltip && *tooltip)
         gtk_widget_set_tooltip_text(btn, tooltip);
     else if (app_id && *app_id)
@@ -159,6 +157,104 @@ static void on_pinned_clicked(GtkButton *btn, gpointer data) {
         g_app_info_launch(G_APP_INFO(info), NULL, NULL, NULL);
         g_object_unref(info);
     }
+}
+
+static void menu_done(GtkWidget *item) {
+    GtkWidget *pop = gtk_widget_get_ancestor(item, GTK_TYPE_POPOVER);
+    gtk_popover_popdown(GTK_POPOVER(pop));
+}
+
+static void on_menu_new(GtkButton *b, gpointer app_id) {
+    menu_done(GTK_WIDGET(b));
+    on_pinned_clicked(NULL, app_id);
+}
+
+static void on_menu_close(GtkButton *b, gpointer data) {
+    TopLevel *t = data;
+    menu_done(GTK_WIDGET(b));
+    zwlr_foreign_toplevel_handle_v1_close(t->handle);
+    wl_display_flush(t->d->display);
+}
+
+// rewrite only the pinned list so comments in taskbar.toml survive
+static void save_pinned(TaskbarData *d) {
+    GString *list = g_string_new("pinned = [\n");
+    for (int i = 0; i < d->n_pinned; i++)
+        g_string_append_printf(list, "    \"%s\",\n", d->pinned[i]);
+    g_string_append(list, "]");
+
+    const char *path = config_path("taskbar.toml");
+    char *old = NULL;
+    g_file_get_contents(path, &old, NULL, NULL);
+    GString *out = g_string_new(old ? old : "");
+    char *start = old ? strstr(old, "pinned =") : NULL;
+    char *end = start ? strchr(start, ']') : NULL;
+    if (end) {
+        g_string_erase(out, start - old, end - start + 1);
+        g_string_insert(out, start - old, list->str);
+    } else {
+        g_string_append_printf(out, "\n%s\n", list->str);
+    }
+    g_file_set_contents(path, out->str, -1, NULL);
+    g_string_free(out, true);
+    g_string_free(list, true);
+    g_free(old);
+    // every panel with a taskbar rebuilds from the file
+    ipc_call("org.obwl.Panel", "/org/obwl/Panel", "org.obwl.Panel", "Reload", NULL);
+}
+
+static int pinned_index(TaskbarData *d, const char *app_id) {
+    for (int i = 0; i < d->n_pinned; i++)
+        if (strcmp(d->pinned[i], app_id) == 0) return i;
+    return -1;
+}
+
+static void on_menu_pin(GtkButton *b, gpointer data) {
+    GtkWidget *owner = gtk_widget_get_parent(gtk_widget_get_ancestor(GTK_WIDGET(b), GTK_TYPE_POPOVER));
+    TaskbarData *d = g_object_get_data(G_OBJECT(owner), "taskbar");
+    const char *app_id = data;
+    menu_done(GTK_WIDGET(b));
+    int i = pinned_index(d, app_id);
+    if (i >= 0) {
+        g_free(d->pinned[i]);
+        memmove(&d->pinned[i], &d->pinned[i + 1], (d->n_pinned - i - 1) * sizeof(char *));
+        d->n_pinned--;
+    } else if (d->n_pinned < MAX_PINNED) {
+        d->pinned[d->n_pinned++] = g_strdup(app_id);
+    }
+    save_pinned(d);
+}
+
+static void menu_add(GtkWidget *box, const char *label, GCallback cb, gpointer data) {
+    GtkWidget *b = gtk_button_new_with_label(label);
+    gtk_widget_add_css_class(b, "flat");
+    g_signal_connect(b, "clicked", cb, data);
+    gtk_box_append(GTK_BOX(box), b);
+}
+
+// a button handler can still be running when closed fires so unparent on idle
+static void unparent_later(GtkWidget *pop) {
+    g_idle_add_once((GSourceOnceFunc)gtk_widget_unparent, pop);
+}
+
+// claiming the click keeps the module menu and the settings shortcut quiet
+static void on_app_menu(GtkGestureClick *g, int n, double x, double y, gpointer data) {
+    GtkWidget *btn = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(g));
+    TopLevel *t = g_object_get_data(G_OBJECT(btn), "toplevel");
+    gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
+
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    TaskbarData *d = g_object_get_data(G_OBJECT(btn), "taskbar");
+    menu_add(box, pinned_index(d, data) >= 0 ? "Unpin from taskbar" : "Pin to taskbar",
+        G_CALLBACK(on_menu_pin), data);
+    menu_add(box, "New Window", G_CALLBACK(on_menu_new), data);
+    if (t) menu_add(box, "Close", G_CALLBACK(on_menu_close), t);
+
+    GtkWidget *pop = gtk_popover_new();
+    gtk_popover_set_child(GTK_POPOVER(pop), box);
+    g_signal_connect(pop, "closed", G_CALLBACK(unparent_later), NULL);
+    gtk_widget_set_parent(pop, btn);
+    gtk_popover_popup(GTK_POPOVER(pop));
 }
 
 static void on_window_clicked(GtkButton *btn, gpointer data) {
@@ -205,6 +301,8 @@ static void rebuild_taskbar(TaskbarData *d) {
             g_signal_connect_data(btn, "clicked",
                 G_CALLBACK(on_pinned_clicked), g_strdup(d->pinned[i]),
                 free_app_id, 0);
+        g_object_set_data(G_OBJECT(btn), "toplevel", t);
+        g_object_set_data(G_OBJECT(btn), "taskbar", d);
         if (t) g_hash_table_remove(running, d->pinned[i]);
         gtk_box_append(GTK_BOX(d->box), btn);
     }
@@ -214,8 +312,10 @@ static void rebuild_taskbar(TaskbarData *d) {
         if (!t->app_id || !g_hash_table_contains(running, t->app_id))
             continue;
         GtkWidget *btn = make_icon_button(t->app_id,
-            t->title ? t->title : t->app_id, true, t->active, d->icon_size);
+            t->title ? t->title : t->app_id, true, t->active, icon_size);
         g_signal_connect(btn, "clicked", G_CALLBACK(on_window_clicked), t);
+        g_object_set_data(G_OBJECT(btn), "toplevel", t);
+        g_object_set_data(G_OBJECT(btn), "taskbar", d);
         gtk_box_append(GTK_BOX(d->box), btn);
     }
 

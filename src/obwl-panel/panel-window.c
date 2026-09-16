@@ -114,13 +114,6 @@ static void on_mod_props_clicked(GtkButton *btn, gpointer data) {
     g_free(name);
 }
 
-static void on_mod_remove_clicked(GtkButton *btn, gpointer data) {
-    (void)btn;
-    ModMenuCtx *ctx = data;
-    gtk_popover_popdown(GTK_POPOVER(ctx->popover));
-    log_info("TODO: remove module '%s' from panel.toml", ctx->mod_name);
-}
-
 static void on_module_right_click(GtkGestureClick *g, int n,
     double x, double y, gpointer user_data)
 {
@@ -130,6 +123,8 @@ static void on_module_right_click(GtkGestureClick *g, int n,
     void (*props_fn)(GtkWindow *, const char *) =
         g_object_get_data(G_OBJECT(g), "mod-props");
     PanelWindow *p = g_object_get_data(G_OBJECT(g), "panel-win");
+    if (!props_fn) return;
+    gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
 
     ModMenuCtx *ctx = g_new0(ModMenuCtx, 1);
     ctx->mod_name   = g_strdup(mod_name);
@@ -144,17 +139,10 @@ static void on_module_right_click(GtkGestureClick *g, int n,
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(box, "module-context-menu");
 
-    if (props_fn) {
-        GtkWidget *btn = gtk_button_new_with_label("Properties...");
-        gtk_widget_add_css_class(btn, "flat");
-        g_signal_connect(btn, "clicked", G_CALLBACK(on_mod_props_clicked), ctx);
-        gtk_box_append(GTK_BOX(box), btn);
-    }
-
-    GtkWidget *rem = gtk_button_new_with_label("Remove from Panel");
-    gtk_widget_add_css_class(rem, "flat");
-    g_signal_connect(rem, "clicked", G_CALLBACK(on_mod_remove_clicked), ctx);
-    gtk_box_append(GTK_BOX(box), rem);
+    GtkWidget *btn = gtk_button_new_with_label("Properties...");
+    gtk_widget_add_css_class(btn, "flat");
+    g_signal_connect(btn, "clicked", G_CALLBACK(on_mod_props_clicked), ctx);
+    gtk_box_append(GTK_BOX(box), btn);
 
     gtk_popover_set_child(GTK_POPOVER(popover), box);
     gtk_widget_set_parent(popover, widget);
