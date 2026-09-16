@@ -306,8 +306,8 @@ static void apply_font_size(GtkWindow *win, int font_size) {
     int sub = font_size - 1;
     char *css = g_strdup_printf(
         "window.panel { font-size: %dpx; }"
-        ".panel-clock, .panel-active-app { font-size: %dpx; }"
-        ".panel-network label, .panel-battery label, .panel-volume label,"
+        ".panel-clock, .panel-active-app,"
+        ".panel-network label, .panel-battery label, .panel-volume label { font-size: %dpx; }"
         ".panel-window-button, .panel-workspace-button { font-size: %dpx; }",
         font_size, font_size, sub);
     gtk_css_provider_load_from_string(font_override, css);
@@ -323,7 +323,16 @@ static void populate_section(PanelWindow *p, GtkWidget *box,
     int n = toml_array_nelem(module_names);
     for (int i = 0; i < n; i++) {
         toml_datum_t d = toml_string_at(module_names, i);
-        if (!d.ok) continue;
+        if (!d.ok) {
+            toml_array_t *sub = toml_array_at(module_names, i);
+            if (!sub) continue;
+            GtkWidget *group = gtk_box_new(orient, 0);
+            gtk_widget_add_css_class(group, "panel-group");
+            gtk_widget_set_valign(group, GTK_ALIGN_CENTER);
+            populate_section(p, group, sub, modules_cfg, orient);
+            gtk_box_append(GTK_BOX(box), group);
+            continue;
+        }
 
         const ObwlModule *mod = module_find(d.u.s);
         if (!mod) {

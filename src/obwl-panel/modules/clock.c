@@ -12,7 +12,10 @@
 typedef struct {
     GtkWidget *button;   // outer clickable button
     GtkWidget *label;    // the clock label inside
+    GtkWidget *date;     // second line hidden by an empty format
+    GtkWidget *box;
     char       fmt[128];
+    char       dfmt[64];
     guint      timer_id;
 } ClockData;
 
@@ -23,6 +26,8 @@ static gboolean tick(gpointer user_data) {
     char buf[128];
     strftime(buf, sizeof(buf), d->fmt, tm);
     gtk_label_set_text(GTK_LABEL(d->label), buf);
+    strftime(buf, sizeof(buf), d->dfmt, tm);
+    gtk_label_set_text(GTK_LABEL(d->date), buf);
     return G_SOURCE_CONTINUE;
 }
 
@@ -36,26 +41,45 @@ static void clock_destroy(GtkWidget *widget, gpointer data) {
 
 
 static void on_clock_clicked(GtkButton *btn, gpointer data) {
-    (void)btn; (void)data;
-    ipc_call("org.obwl.Cal", "/org/obwl/Cal",
-        "org.obwl.Cal", "Toggle", NULL);
+    panel_popup_toggle(GTK_WIDGET(btn), "Cal", true);
+}
+
+// date sits under the time on tall bars and beside it on thin ones
+static void on_clock_map(GtkWidget *w, gpointer data) {
+    ClockData *d = data;
+    bool tall = panel_window_thickness(w) >= 44;
+    gtk_orientable_set_orientation(GTK_ORIENTABLE(d->box),
+        tall ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
 }
 
 static GtkWidget *clock_build(GtkOrientation orient, toml_table_t *opts) {
     (void)orient;
 
     ClockData *d = g_new0(ClockData, 1);
-    snprintf(d->fmt, sizeof(d->fmt), "%s",
-        config_str(opts, "format", "%a %b %-d · %H:%M"));
+    // a legacy format key keeps the old single label
+    const char *legacy = config_str(opts, "format", NULL);
+    snprintf(d->fmt, sizeof(d->fmt), "%s", legacy ? legacy : config_str(opts, "time_format", "%H:%M"));
+    snprintf(d->dfmt, sizeof(d->dfmt), "%s", legacy ? "" : config_str(opts, "date_format", "%a %-d %b"));
 
     d->button = gtk_button_new();
     gtk_widget_add_css_class(d->button, "panel-clock");
     gtk_widget_add_css_class(d->button, "flat");
     gtk_widget_set_tooltip_text(d->button, "Calendar");
 
+    d->box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_valign(d->box, GTK_ALIGN_CENTER);
     d->label = gtk_label_new("");
-    gtk_label_set_selectable(GTK_LABEL(d->label), false);
-    gtk_button_set_child(GTK_BUTTON(d->button), d->label);
+    gtk_widget_add_css_class(d->label, "panel-clock-time");
+    d->date = gtk_label_new("");
+    gtk_widget_add_css_class(d->date, "panel-clock-date");
+    // different sizes side by side should share a baseline not a center
+    gtk_widget_set_valign(d->label, GTK_ALIGN_BASELINE_CENTER);
+    gtk_widget_set_valign(d->date, GTK_ALIGN_BASELINE_CENTER);
+    gtk_widget_set_visible(d->date, *d->dfmt != 0);
+    gtk_box_append(GTK_BOX(d->box), d->label);
+    gtk_box_append(GTK_BOX(d->box), d->date);
+    gtk_button_set_child(GTK_BUTTON(d->button), d->box);
+    g_signal_connect(d->button, "map", G_CALLBACK(on_clock_map), d);
 
     g_signal_connect(d->button, "clicked", G_CALLBACK(on_clock_clicked), d);
 

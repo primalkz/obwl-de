@@ -27,7 +27,7 @@ end    = ["battery", "volume", "network", "quick-settings"]
 # windows-style: start button + taskbar, right side status + clock
 start  = ["launcher-button", "taskbar"]
 center = []
-end    = ["tray", "workspaces", "clock", "battery", "volume", "network", "quick-settings"]
+end    = ["tray", "workspaces", ["network", "volume", "battery"], "clock"]
 
 [layout.dock]
 # bottom dock: pinned apps + running windows, centered, macOS style
@@ -46,10 +46,11 @@ style     = "spotlight"
 icon_size = 48
 
 [modules.clock]
-format = "%a %b %-d · %H:%M"
+time_format = "%H:%M"
+date_format = "%a %-d %b"
 
 [modules.menu-button]
-icon = "open-menu-symbolic"
+icon = "view-app-grid-symbolic"
 
 [modules.window-list]
 max_title_len = 24

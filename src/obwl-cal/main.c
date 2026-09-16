@@ -44,10 +44,10 @@ static const char CAL_CSS[] =
     "calendar grid label.day-name { opacity: 0.50; font-size: 11px; }"
     "calendar grid label.other-month { opacity: 0.25; }"
     "calendar grid label.today { color: @theme_selected_bg_color; font-weight: 700; }"
+    // cells stretch to the header width so a gradient keeps the mark a true circle
     "calendar grid label:selected {"
-    "  background-color: @theme_selected_bg_color;"
+    "  background: radial-gradient(circle closest-side, @theme_selected_bg_color 94%, transparent 100%);"
     "  color: @theme_selected_fg_color;"
-    "  border-radius: 50%;"
     "}"
     ;
 
