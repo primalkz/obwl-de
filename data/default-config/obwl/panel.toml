@@ -64,6 +64,7 @@ critical_at     = 10
 
 [modules.volume]
 scroll_step = 5
+show_percentage = false
 
 [modules.network]
 show_ssid = true

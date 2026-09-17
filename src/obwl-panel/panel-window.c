@@ -348,6 +348,10 @@ static void populate_section(PanelWindow *p, GtkWidget *box,
         GtkWidget *widget = mod->build(orient, opts);
         if (widget) {
             gtk_widget_add_css_class(widget, "panel-module");
+            if (orient == GTK_ORIENTATION_HORIZONTAL)
+                gtk_widget_set_valign(widget, GTK_ALIGN_CENTER);
+            else
+                gtk_widget_set_halign(widget, GTK_ALIGN_CENTER);
 
             if (mod->destroy)
                 g_signal_connect(widget, "destroy",

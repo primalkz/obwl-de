@@ -159,6 +159,7 @@ static GtkWidget *volume_build(GtkOrientation orient, toml_table_t *opts) {
     gtk_image_set_pixel_size(GTK_IMAGE(d->icon), 16);
     gtk_box_append(GTK_BOX(row), d->icon);
     gtk_box_append(GTK_BOX(row), d->label);
+    gtk_widget_set_visible(d->label, config_bool(opts, "show_percentage", true));
     gtk_button_set_child(GTK_BUTTON(d->btn), row);
 
     g_signal_connect(d->btn, "clicked", G_CALLBACK(on_btn_clicked), d);

@@ -234,7 +234,8 @@ static void mgr_workspace(void *data, struct ext_workspace_manager_v1 *mgr,
 static void mgr_done(void *data, struct ext_workspace_manager_v1 *mgr) {
     (void)mgr;
     WorkspacesData *d = data;
-    d->dirty = true;
+    // done closes each atomic batch so redraw here since the fd source can miss it
+    rebuild_buttons(d);
 }
 
 static void mgr_finished(void *data, struct ext_workspace_manager_v1 *mgr) {
