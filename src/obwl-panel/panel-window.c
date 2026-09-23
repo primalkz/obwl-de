@@ -507,6 +507,10 @@ static void build_layout(PanelWindow *p, toml_table_t *cfg) {
         populate_section(p, p->box_center, toml_array_in(layout, "center"), modules_cfg, orient);
         populate_section(p, p->box_end,    toml_array_in(layout, "end"),    modules_cfg, orient);
     }
+    // an empty section still pads which leaves a dock lopsided or too wide
+    GtkWidget *boxes[] = {p->box_start, p->box_center, p->box_end};
+    for (int i = 0; i < 3; i++)
+        gtk_widget_set_visible(boxes[i], gtk_widget_get_first_child(boxes[i]) != NULL);
 }
 
 PanelWindow *panel_window_new(GtkApplication *app, int panel_idx, GdkMonitor *monitor) {
