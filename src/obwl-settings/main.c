@@ -1351,9 +1351,9 @@ static void on_panel_edge_changed(GtkDropDown *dd, GParamSpec *p, gpointer data)
 static void on_panel_preset_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
     (void)p;
     PanelEditCtx *ctx = data;
-    const char *v[] = {"mac","windows","custom"};
+    const char *v[] = {"mac", "windows", "custom", "dock"};
     guint s = gtk_drop_down_get_selected(dd);
-    if (s >= 3) return;
+    if (s >= G_N_ELEMENTS(v)) return;
     write_panels_str(ctx->idx, "preset", v[s]);
     broadcast("panel");
 }
@@ -1486,21 +1486,22 @@ static GtkWidget *build_single_panel_group(int idx, toml_table_t *pcfg,
     group_add(group,
         srow("Autohide", "Hide off-screen until the pointer touches the edge", ah_sw, 16));
 
-    GtkWidget *pr_dd = gtk_drop_down_new_from_strings(
-        (const char *[]){"Mac  (clock centered, app name left)",
-                         "Windows  (taskbar left, clock right)",
-                         "Custom", NULL});
+    GtkWidget *pr_dd = dd_new_strings(
+        (const char *[]){"Mac: menu, clock in the middle, status",
+                         "Windows: start, taskbar, status, clock",
+                         "Custom", "Dock: pinned and open apps", NULL});
     const char *cur_pr = config_str(pcfg, "preset", "mac");
     if (strcmp(cur_pr, "windows") == 0)     gtk_drop_down_set_selected(GTK_DROP_DOWN(pr_dd), 1);
     else if (strcmp(cur_pr, "custom") == 0) gtk_drop_down_set_selected(GTK_DROP_DOWN(pr_dd), 2);
+    else if (strcmp(cur_pr, "dock") == 0)   gtk_drop_down_set_selected(GTK_DROP_DOWN(pr_dd), 3);
     PanelEditCtx *ctx_preset = g_new0(PanelEditCtx, 1);
     *ctx_preset = *ctx;
     g_signal_connect_data(pr_dd, "notify::selected",
         G_CALLBACK(on_panel_preset_changed), ctx_preset, panels_ctx_free, 0);
     group_add(group,
-        srow("Style", "Module layout preset", pr_dd, 16));
+        srow("Items", "What this panel shows, use Layout above to move panels", pr_dd, 16));
 
-    GtkWidget *h_spin = gtk_spin_button_new_with_range(24, 64, 2);
+    GtkWidget *h_spin = new_spin(24, 96, 2);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(h_spin),
         (double)config_int(pcfg, "size", 32));
     PanelEditCtx *ctx_size = g_new0(PanelEditCtx, 1);
