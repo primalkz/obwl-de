@@ -1,6 +1,8 @@
 #include <gtk/gtk.h>
 #include <gtk4-layer-shell/gtk4-layer-shell.h>
 #include <gio/gio.h>
+#include <gio/gunixfdlist.h>
+#include <unistd.h>
 #include <glib-unix.h>
 #include <wayland-client.h>
 #include <string.h>
@@ -300,6 +302,71 @@ static const char idle_iface_xml[] =
     "  </interface>"
     "</node>";
 
+// logind Lock is the one path for loginctl super+l and idle
+#define LOGIN1 "org.freedesktop.login1"
+#define LOGIN1_MANAGER "org.freedesktop.login1.Manager"
+static int g_sleep_fd = -1;
+
+static void take_sleep_inhibitor(GDBusConnection *sys) {
+    GUnixFDList *fds = NULL;
+    GVariant *r = g_dbus_connection_call_with_unix_fd_list_sync(sys, LOGIN1, "/org/freedesktop/login1",
+        LOGIN1_MANAGER, "Inhibit",
+        g_variant_new("(ssss)", "sleep", "obwl", "Lock the screen before sleeping", "delay"),
+        G_VARIANT_TYPE("(h)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, &fds, NULL, NULL);
+    if (r && fds) g_sleep_fd = g_unix_fd_list_get(fds, 0, NULL);
+    if (r) g_variant_unref(r);
+    if (fds) g_object_unref(fds);
+}
+
+static gboolean release_sleep(gpointer data) {
+    if (g_sleep_fd >= 0) close(g_sleep_fd);
+    g_sleep_fd = -1;
+    return G_SOURCE_REMOVE;
+}
+
+static void on_login1(GDBusConnection *sys, const char *sender, const char *path,
+    const char *iface, const char *signal, GVariant *params, gpointer data)
+{
+    if (strcmp(signal, "Lock") == 0) {
+        g_spawn_command_line_async("obwl-lock", NULL);
+        return;
+    }
+    gboolean sleeping;
+    g_variant_get(params, "(b)", &sleeping);
+    if (sleeping) {
+        g_spawn_command_line_async("obwl-lock", NULL);
+        // shortcut: fixed 800ms wait for the lock to map until obwl-lock signals locked
+        g_timeout_add(800, release_sleep, NULL);
+    } else if (g_sleep_fd < 0) {
+        take_sleep_inhibitor(sys);
+    }
+}
+
+static void watch_logind(void) {
+    GDBusConnection *sys = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+    if (!sys) return;
+    GVariant *r = g_dbus_connection_call_sync(sys, LOGIN1, "/org/freedesktop/login1", LOGIN1_MANAGER,
+        "GetSessionByPID", g_variant_new("(u)", (guint32)getpid()), G_VARIANT_TYPE("(o)"),
+        G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+    if (r) {
+        const char *session;
+        g_variant_get(r, "(&o)", &session);
+        g_dbus_connection_signal_subscribe(sys, LOGIN1, "org.freedesktop.login1.Session", "Lock",
+            session, NULL, G_DBUS_SIGNAL_FLAGS_NONE, on_login1, NULL, NULL);
+        g_variant_unref(r);
+    }
+    g_dbus_connection_signal_subscribe(sys, LOGIN1, LOGIN1_MANAGER, "PrepareForSleep",
+        "/org/freedesktop/login1", NULL, G_DBUS_SIGNAL_FLAGS_NONE, on_login1, NULL, NULL);
+    take_sleep_inhibitor(sys);
+}
+
+#ifdef OBWL_SHELL
+// a failed subsystem must not take the whole shell down with it
+static void idle_stop(GtkApplication *app) { (void)app; }
+#else
+static void idle_stop(GtkApplication *app) { g_application_quit(G_APPLICATION(app)); }
+#endif
+
 static void app_activate(GtkApplication *app, gpointer data) {
     (void)data;
 
@@ -309,7 +376,7 @@ static void app_activate(GtkApplication *app, gpointer data) {
     s->display = wl_display_connect(NULL);
     if (!s->display) {
         log_error("can't connect to wayland display");
-        g_application_quit(G_APPLICATION(app));
+        idle_stop(app);
         return;
     }
 
@@ -320,17 +387,18 @@ static void app_activate(GtkApplication *app, gpointer data) {
     if (!s->idle_notifier) {
         log_error("compositor doesn't support ext-idle-notify-v1");
         wl_display_disconnect(s->display);
-        g_application_quit(G_APPLICATION(app));
+        idle_stop(app);
         return;
     }
     if (!s->seat) {
         log_error("no wl_seat found");
         wl_display_disconnect(s->display);
-        g_application_quit(G_APPLICATION(app));
+        idle_stop(app);
         return;
     }
 
     create_notifications(s);
+    watch_logind();
 
     static GSourceFuncs wl_funcs = {
         .prepare  = wayland_prepare,
