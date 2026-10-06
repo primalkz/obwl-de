@@ -8,6 +8,8 @@
 
 static GPtrArray *g_panels = NULL;  // all active panel windows
 
+void sni_watcher_start(void);
+
 /* org.obwl.Panel: Reload() and SetTheme(s). GtkSettings is per-process so
  * the settings app calls every component instead of just writing the file */
 static const char PANEL_PATH[] = "/org/obwl/Panel";

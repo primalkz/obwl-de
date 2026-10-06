@@ -32,6 +32,7 @@ panel_src = files(
   'main.c',
   'panel-window.c',
   'module.c',
+  'sni-watcher.c',
   'modules/clock.c',
   'modules/window-list.c',
   'modules/tray.c',

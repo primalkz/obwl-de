@@ -106,8 +106,26 @@ static void closure_free_cmd(gpointer data, GClosure *closure) {
 
 static void on_quick_action_clicked(GtkButton *btn, gpointer data) {
     (void)btn;
+    ctrl_hide();  // first or a screenshot catches the panel itself
     g_spawn_command_line_async((const char *)data, NULL);
-    ctrl_hide();
+}
+
+static gboolean disarm(gpointer lbl) {
+    gtk_label_set_text(GTK_LABEL(lbl), g_object_get_data(G_OBJECT(lbl), "orig"));
+    g_object_set_data(G_OBJECT(lbl), "armed", NULL);
+    return G_SOURCE_REMOVE;
+}
+
+// log out reboot and shutdown want a second click within 3s
+static void on_power_clicked(GtkButton *btn, gpointer cmd) {
+    GtkWidget *lbl = g_object_get_data(G_OBJECT(btn), "label");
+    if (g_object_get_data(G_OBJECT(lbl), "armed")) {
+        on_quick_action_clicked(btn, cmd);
+        return;
+    }
+    g_object_set_data(G_OBJECT(lbl), "armed", GINT_TO_POINTER(1));
+    gtk_label_set_text(GTK_LABEL(lbl), "Click again");
+    g_timeout_add_seconds(3, disarm, lbl);
 }
 
 static void ctrl_hide(void) {
@@ -652,22 +670,24 @@ static void build_window(GtkApplication *app) {
 
         GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
         GtkWidget *ic  = gtk_image_new_from_icon_name(bot_btns[i].icon);
-        gtk_image_set_pixel_size(GTK_IMAGE(ic), 22);
+        gtk_image_set_pixel_size(GTK_IMAGE(ic), 16);
         gtk_widget_set_halign(ic, GTK_ALIGN_CENTER);
         gtk_widget_set_valign(ic, GTK_ALIGN_CENTER);
-        GtkWidget *lbl = gtk_label_new(bot_btns[i].label);
-        gtk_widget_add_css_class(lbl, "caption");
-        gtk_box_append(GTK_BOX(col), ic);
+        GtkWidget *lbl = action_label(bot_btns[i].label);
+        gtk_box_append(GTK_BOX(col), action_icon(ic));
         gtk_box_append(GTK_BOX(col), lbl);
         gtk_button_set_child(GTK_BUTTON(btn), col);
 
         char *cmd_copy = g_strdup(bot_btns[i].cmd);
+        g_object_set_data(G_OBJECT(btn), "label", lbl);
+        g_object_set_data_full(G_OBJECT(lbl), "orig", g_strdup(bot_btns[i].label), g_free);
         g_signal_connect_data(btn, "clicked",
-            G_CALLBACK(on_quick_action_clicked),
+            G_CALLBACK(i < 2 ? on_quick_action_clicked : on_power_clicked),
             cmd_copy, closure_free_cmd, 0);
 
         gtk_box_append(GTK_BOX(row2), btn);
     }
+    top_align(row2);
     gtk_revealer_set_child(GTK_REVEALER(reveal), row2);
     gtk_box_append(GTK_BOX(actions), reveal);
 
