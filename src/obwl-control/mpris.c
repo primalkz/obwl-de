@@ -15,6 +15,8 @@ struct MprisPanel {
     GtkWidget       *reveal;  // gtkRevealer - hidden when no player
     GtkWidget       *title_lbl;
     GtkWidget       *artist_lbl;
+    GtkWidget       *art;
+    char            *art_url;  // skips reloading the same cover on every tick
     GtkWidget       *play_btn;
     GtkWidget       *play_icon;
 
@@ -63,6 +65,23 @@ static void read_metadata(MprisPanel *p) {
         } else if (artist_v && g_variant_is_of_type(artist_v, G_VARIANT_TYPE_STRING)) {
             gtk_label_set_text(GTK_LABEL(p->artist_lbl),
                 g_variant_get_string(artist_v, NULL));
+        }
+
+        // local covers only since a remote url means a network fetch
+        const char *url = NULL;
+        g_variant_lookup(meta, "mpris:artUrl", "&s", &url);
+        if (g_strcmp0(url, p->art_url) != 0) {
+            g_free(p->art_url);
+            p->art_url = g_strdup(url);
+            char *path = url ? g_filename_from_uri(url, NULL, NULL) : NULL;
+            GdkTexture *tex = path ? gdk_texture_new_from_filename(path, NULL) : NULL;
+            if (tex) {
+                gtk_image_set_from_paintable(GTK_IMAGE(p->art), GDK_PAINTABLE(tex));
+                g_object_unref(tex);
+            } else {
+                gtk_image_set_from_icon_name(GTK_IMAGE(p->art), "audio-x-generic-symbolic");
+            }
+            g_free(path);
         }
 
         if (title_v)  g_variant_unref(title_v);
@@ -200,30 +219,42 @@ MprisPanel *mpris_panel_new(void) {
     gtk_revealer_set_transition_duration(GTK_REVEALER(p->reveal), 200);
     gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
 
-    GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_widget_set_margin_start(inner, 14);
-    gtk_widget_set_margin_end(inner, 14);
-    gtk_widget_set_margin_top(inner, 10);
-    gtk_widget_set_margin_bottom(inner, 10);
+    GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_add_css_class(inner, "media-card");
+    gtk_widget_set_margin_start(inner, 10);
+    gtk_widget_set_margin_end(inner, 10);
+    gtk_widget_set_margin_top(inner, 8);
+    gtk_widget_set_margin_bottom(inner, 8);
+
+    p->art = gtk_image_new_from_icon_name("audio-x-generic-symbolic");
+    gtk_image_set_pixel_size(GTK_IMAGE(p->art), 48);
+    gtk_widget_add_css_class(p->art, "media-art");
+    gtk_widget_set_overflow(p->art, GTK_OVERFLOW_HIDDEN);
+    gtk_widget_set_valign(p->art, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(inner), p->art);
+
+    GtkWidget *text = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_widget_set_hexpand(text, true);
+    gtk_widget_set_valign(text, GTK_ALIGN_CENTER);
 
     p->title_lbl = gtk_label_new("Unknown");
-    gtk_widget_set_halign(p->title_lbl, GTK_ALIGN_START);
+    gtk_label_set_xalign(GTK_LABEL(p->title_lbl), 0);
     gtk_widget_add_css_class(p->title_lbl, "heading");
     gtk_label_set_ellipsize(GTK_LABEL(p->title_lbl), PANGO_ELLIPSIZE_END);
-    gtk_label_set_max_width_chars(GTK_LABEL(p->title_lbl), 32);
-    gtk_box_append(GTK_BOX(inner), p->title_lbl);
+    gtk_label_set_max_width_chars(GTK_LABEL(p->title_lbl), 1);
+    gtk_box_append(GTK_BOX(text), p->title_lbl);
 
     p->artist_lbl = gtk_label_new("");
-    gtk_widget_set_halign(p->artist_lbl, GTK_ALIGN_START);
+    gtk_label_set_xalign(GTK_LABEL(p->artist_lbl), 0);
     gtk_widget_add_css_class(p->artist_lbl, "dim-label");
     gtk_widget_add_css_class(p->artist_lbl, "caption");
     gtk_label_set_ellipsize(GTK_LABEL(p->artist_lbl), PANGO_ELLIPSIZE_END);
-    gtk_label_set_max_width_chars(GTK_LABEL(p->artist_lbl), 32);
-    gtk_box_append(GTK_BOX(inner), p->artist_lbl);
+    gtk_label_set_max_width_chars(GTK_LABEL(p->artist_lbl), 1);
+    gtk_box_append(GTK_BOX(text), p->artist_lbl);
+    gtk_box_append(GTK_BOX(inner), text);
 
-    GtkWidget *controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    gtk_widget_set_halign(controls, GTK_ALIGN_CENTER);
-    gtk_widget_set_margin_top(controls, 4);
+    GtkWidget *controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_valign(controls, GTK_ALIGN_CENTER);
 
     GtkWidget *prev_btn = gtk_button_new_from_icon_name("media-skip-backward-symbolic");
     gtk_widget_add_css_class(prev_btn, "flat");
@@ -279,6 +310,7 @@ void mpris_panel_free(MprisPanel *p) {
         if (p->names_sub)  g_dbus_connection_signal_unsubscribe(p->bus, p->names_sub);
         g_object_unref(p->bus);
     }
+    g_free(p->art_url);
     g_free(p->active_name);
     g_free(p);
 }

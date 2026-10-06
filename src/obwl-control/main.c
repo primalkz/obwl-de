@@ -44,10 +44,35 @@ static const char CONTROL_CSS[] =
     "  min-height: 14px;"
     "  margin: -5px 0;"
     "}"
+    ".media-card {"
+    "  background-color: alpha(@theme_fg_color, 0.06);"
+    "  border-radius: 14px;"
+    "  padding: 8px;"
+    "}"
+    ".media-art {"
+    "  border-radius: 10px;"
+    "  background-color: alpha(@theme_fg_color, 0.08);"
+    "}"
+    ".night-overlay { background-color: mix(@warning_color, red, 0.35); }"  // warm amber and the overlay opacity sets alpha
     ".ctrl-action {"
     "  border-radius: 8px;"
-    "  padding: 6px 10px;"
-    "  font-size: 11px;"
+    "  padding: 4px 2px;"
+    "  font-size: 12px;"
+    "}"
+    // qogir frames checked or hovered flat buttons so the circle shows state
+    ".ctrl-action, .ctrl-action:hover, .ctrl-action:checked, .ctrl-action:focus {"
+    "  background: none; box-shadow: none; border-color: transparent; outline: none;"
+    "}"
+    ".ctrl-icon {"
+    "  min-width: 40px;"
+    "  min-height: 40px;"
+    "  border-radius: 20px;"
+    "  background-color: alpha(@theme_fg_color, 0.10);"
+    "}"
+    ".ctrl-action:hover .ctrl-icon { background-color: alpha(@theme_fg_color, 0.16); }"
+    ".ctrl-action:checked .ctrl-icon {"
+    "  background-color: @theme_selected_bg_color;"
+    "  color: @theme_selected_fg_color;"
     "}"
     ;
 
@@ -511,7 +536,7 @@ static void build_window(GtkApplication *app) {
     gtk_widget_set_margin_end(nl_row, 14);
     gtk_widget_set_margin_top(nl_row, 10);
     gtk_widget_set_margin_bottom(nl_row, 10);
-    GtkWidget *nl_icon = gtk_image_new_from_icon_name("night-light-symbolic");
+    GtkWidget *nl_icon = gtk_image_new_from_icon_name("weather-clear-night-symbolic");
     gtk_image_set_pixel_size(GTK_IMAGE(nl_icon), 16);
     gtk_box_append(GTK_BOX(nl_row), nl_icon);
     GtkWidget *nl_label_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
