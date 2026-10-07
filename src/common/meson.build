@@ -4,6 +4,7 @@ base_src = files(
   'log.c',
   'config.c',
   'ipc.c',
+  'style.c',
 )
 
 lib_common_base = static_library('obwl-common-base',

@@ -11,6 +11,7 @@
 #include "common/log.h"
 #include "common/config.h"
 #include "common/ipc.h"
+#include "common/style.h"
 
 // one window per monitor
 typedef struct {
@@ -223,6 +224,7 @@ static const char iface_xml[] =
 
 
 static void app_activate(GtkApplication *app, gpointer data) {
+    obwl_follow_color_scheme();
     (void)data;
 
     if (g_bus)

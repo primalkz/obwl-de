@@ -3,6 +3,7 @@
 #include <glib-unix.h>
 
 #include "panel-window.h"
+#include "../common/style.h"
 #include "../common/log.h"
 #include "../common/ipc.h"
 
@@ -87,6 +88,8 @@ static void app_activate(GtkApplication *app, gpointer data) {
     if (g_panels)
         return;
 
+    obwl_follow_color_scheme();
+    sni_watcher_start();
     g_panels = panels_create_all(app);
 
     GDBusConnection *conn = g_application_get_dbus_connection(G_APPLICATION(app));

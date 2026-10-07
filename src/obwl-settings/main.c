@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 
+#include "../common/style.h"
 #include "../common/log.h"
 #include "../common/config.h"
 #include "../common/ipc.h"
@@ -22,39 +23,15 @@
 static const char SETTINGS_CSS[] =
     ".title-2 { font-weight: 800; font-size: 20px; }"
     ".heading { font-weight: 700; font-size: 14px; color: alpha(@theme_fg_color, 0.90); }"
-    "listbox.boxed-list {"
-    "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.04);"
-    "  border: 1px solid alpha(@theme_fg_color, 0.08);"
-    "  border-radius: 12px;"
-    "}"
-    "listbox.boxed-list > row { background: none; }"
-    "listbox.boxed-list > row:not(:last-child) {"
-    "  border-bottom: 1px solid alpha(@theme_fg_color, 0.06);"
-    "}"
-    ".navigation-sidebar {"
-    "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.02);"
-    "  border-right: 1px solid alpha(@theme_fg_color, 0.06);"
-    "}"
-    ".navigation-sidebar > row {"
-    "  border-radius: 8px;"
-    "  margin: 2px 8px;"
-    "  padding: 8px 10px;"
-    "  transition: background-color 150ms cubic-bezier(0, 0, 0.2, 1);"
-    "}"
-    ".navigation-sidebar > row:hover {"
-    "  background-color: alpha(@theme_fg_color, 0.06);"
-    "}"
-    ".navigation-sidebar > row:selected {"
-    "  background-color: alpha(@theme_selected_bg_color, 0.85);"
-    "  color: @theme_selected_fg_color;"
-    "}"
-    // frame wrappers for quick settings panels
+    // the gtk theme owns sidebar and list surfaces so keep only app layout here
     ".settings-card {"
     "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.04);"
     "  border: 1px solid alpha(@theme_fg_color, 0.08);"
     "  border-radius: 12px;"
     "  padding: 6px;"
     "}"
+    ".home-hero { border-radius: 14px; }"
+    ".nav-sep { margin: 6px 16px; background-color: alpha(@theme_fg_color, 0.08); }"
     ".dim-label {"
     "  opacity: 0.72;"
     "  font-size: 12px;"
@@ -750,6 +727,17 @@ static void on_cursor_theme_changed(GtkDropDown *dd, GParamSpec *p, gpointer dat
     broadcast_gtk_setting("gtk-cursor-theme-name", name);
 }
 
+static void on_dark_toggled(GtkSwitch *sw, GParamSpec *p, gpointer data) {
+    set_dark_style(gtk_switch_get_active(sw));
+}
+
+static GtkWidget *dark_switch(void) {
+    GtkWidget *sw = gtk_switch_new();
+    gtk_switch_set_active(GTK_SWITCH(sw), dark_style_active());
+    g_signal_connect(sw, "notify::active", G_CALLBACK(on_dark_toggled), NULL);
+    return sw;
+}
+
 static GtkWidget *build_appearance_page(void) {
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_margin_start(page, 24);
@@ -763,9 +751,8 @@ static GtkWidget *build_appearance_page(void) {
     gtk_widget_set_margin_bottom(title, 16);
     gtk_box_append(GTK_BOX(page), title);
 
-    gtk_box_append(GTK_BOX(page), section_header("GTK Theme"));
+    gtk_box_append(GTK_BOX(page), section_header("Style"));
     GtkWidget *theme_group = make_group();
-
     GList *gtk_themes = NULL;
     const char *theme_dirs[] = {
         "/usr/share/themes",
@@ -794,21 +781,19 @@ static GtkWidget *build_appearance_page(void) {
     g_free(cur_gtk_theme);
     g_list_free_full(gtk_themes, g_free);
 
-    GtkWidget *theme_dd = gtk_drop_down_new(G_LIST_MODEL(theme_list), NULL);
+    GtkWidget *theme_dd = new_dd(G_LIST_MODEL(theme_list));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(theme_dd), theme_sel);
     g_signal_connect(theme_dd, "notify::selected",
         G_CALLBACK(on_gtk_theme_changed), NULL);
     group_add(theme_group,
-        srow("GTK Theme",
-             "Controls colors and style of all apps and the panel",
-             theme_dd, 16));
+        srow("Application theme", "Used by every app and the shell", theme_dd, 16));
+    group_add(theme_group, srow("Dark style", NULL, dark_switch(), 16));
     gtk_box_append(GTK_BOX(page), theme_group);
 
     gtk_box_append(GTK_BOX(page), section_header("Wallpaper"));
     GtkWidget *wp_group = make_group();
 
-    GtkWidget *wp_btn = gtk_button_new_with_label("Choose Image…");
-    gtk_widget_add_css_class(wp_btn, "suggested-action");
+    GtkWidget *wp_btn = gtk_button_new_with_label("Choose…");
     g_signal_connect(wp_btn, "clicked", G_CALLBACK(on_wallpaper_btn), NULL);
 
     toml_table_t *wpcfg = config_load(config_path("wallpaper.toml"));
@@ -827,13 +812,12 @@ static GtkWidget *build_appearance_page(void) {
     group_add(wp_group, srow("Background Image", wp_sub, wp_btn, 16));
     g_free(wp_sub);
 
-    GtkWidget *mode_dd = gtk_drop_down_new_from_strings(
+    GtkWidget *mode_dd = dd_new_strings(
         (const char *[]){"Fill", "Fit", "Center", "Tile", NULL});
     gtk_drop_down_set_selected(GTK_DROP_DOWN(mode_dd), wp_mode_sel);
     g_signal_connect(mode_dd, "notify::selected",
         G_CALLBACK(on_wallpaper_mode_changed), NULL);
-    group_add(wp_group, srow("Display Mode",
-        "How the image is scaled to fit the screen", mode_dd, 16));
+    group_add(wp_group, srow("Fit", NULL, mode_dd, 16));
 
     gtk_box_append(GTK_BOX(page), wp_group);
 
@@ -865,11 +849,11 @@ static GtkWidget *build_appearance_page(void) {
     g_free(cur_icon);
     g_list_free_full(icon_themes, g_free);
 
-    GtkWidget *icon_dd = gtk_drop_down_new(G_LIST_MODEL(icon_list), NULL);
+    GtkWidget *icon_dd = new_dd(G_LIST_MODEL(icon_list));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(icon_dd), icon_sel);
     g_signal_connect(icon_dd, "notify::selected",
         G_CALLBACK(on_icon_theme_changed), NULL);
-    group_add(ic_group, srow("Icon Theme", "Theme for application icons", icon_dd, 16));
+    group_add(ic_group, srow("Icons", NULL, icon_dd, 16));
 
     GList *cursor_themes = NULL;
     for (int i = 0; icon_dirs[i]; i++) {
@@ -2706,6 +2690,7 @@ static gboolean on_settings_key_pressed(GtkEventControllerKey *ctrl,
 }
 
 static void app_activate(GtkApplication *app, gpointer data) {
+    obwl_follow_color_scheme();
     (void)data;
 
     // relaunching should focus the existing window not build another
