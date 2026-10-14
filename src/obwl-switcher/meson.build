@@ -15,7 +15,7 @@ wlr_ftl_c = custom_target('wlr-foreign-toplevel-management-client-code',
 )
 
 executable('obwl-switcher',
-    ['main.c', wlr_ftl_h, wlr_ftl_c],
+    ['main.c', wlr_ftl_h, wlr_ftl_c, ws_proto_h, ws_proto_c],
     dependencies: [dep_common, dep_wayland_client],
     install: true,
 )

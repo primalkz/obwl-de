@@ -7,6 +7,7 @@
 #include <stdlib.h>
 
 #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
+#include "ext-workspace-v1-client-protocol.h"
 #include "../common/log.h"
 #include "../common/ipc.h"
 
@@ -29,6 +30,7 @@ typedef struct {
     GtkWidget *card;
     GtkWidget *icon_img;
     GtkWidget *title_lbl;
+    char      *ws;  // workspace it was last focused on or NULL until then
 } WinEntry;
 
 typedef struct {
@@ -43,7 +45,6 @@ typedef struct {
     struct wl_registry                      *registry;
     struct zwlr_foreign_toplevel_manager_v1 *mgr;
     struct wl_seat                          *seat;
-    guint   dispatch_timer;
 
     GPtrArray *windows;
     bool needs_rebuild;
@@ -58,6 +59,7 @@ static void win_entry_free(gpointer p) {
     g_free(e->app_id);
     g_free(e->pending_title);
     g_free(e->pending_app_id);
+    g_free(e->ws);
     if (e->handle)
         zwlr_foreign_toplevel_handle_v1_destroy(e->handle);
     g_free(e);
@@ -65,8 +67,9 @@ static void win_entry_free(gpointer p) {
 
 
 static const char SWITCHER_CSS[] =
+    // themes like qogir frame windows but these are bare canvases for a card
     "window.obwl-switcher {"
-    "  background-color: transparent;"
+    "  background: none; border: none; box-shadow: none; outline: none;"
     "}"
     ".switcher-panel {"
     "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
@@ -95,6 +98,18 @@ static const char SWITCHER_CSS[] =
     "  min-height: 1px;"
     "  margin: 16px 4px 0 4px;"
     "}"
+    ".ws-card {"
+    "  background-color: alpha(@theme_fg_color, 0.06);"
+    "  border: 2px solid transparent;"
+    "  border-radius: 12px;"
+    "  padding: 10px 12px;"
+    "  min-width: 96px;"
+    "}"
+    ".ws-card.current {"
+    "  background-color: alpha(@theme_selected_bg_color, 0.18);"
+    "  border-color: @theme_selected_bg_color;"
+    "}"
+    ".ws-name { font-weight: 600; }"
     ".switcher-title {"
     "  font-size: 13px;"
     "  font-weight: 500;"
@@ -103,28 +118,170 @@ static const char SWITCHER_CSS[] =
     ;
 
 
+static GtkWidget *app_icon(const char *app_id, int size) {
+    GDesktopAppInfo *info = NULL;
+    if (app_id && *app_id) {
+        char *desktop_id = g_strdup_printf("%s.desktop", app_id);
+        info = g_desktop_app_info_new(desktop_id);
+        g_free(desktop_id);
+    }
+    GtkWidget *icon = info
+        ? gtk_image_new_from_gicon(g_app_info_get_icon(G_APP_INFO(info)))
+        : gtk_image_new_from_icon_name("application-x-executable-symbolic");
+    if (info) g_object_unref(info);
+    gtk_image_set_pixel_size(GTK_IMAGE(icon), size);
+    return icon;
+}
+
+// labwc wont say which workspace a window is on so use the last focus
+typedef struct {
+    struct ext_workspace_handle_v1 *handle;
+    char *name;
+    bool  active;
+} WsEntry;
+
+static GPtrArray *g_ws;
+static char      *g_ws_current;
+static GtkWindow *g_ws_win;
+static GtkWidget *g_ws_row;
+static guint      g_ws_timer;
+
+static void ws_entry_free(gpointer p) {
+    WsEntry *w = p;
+    g_free(w->name);
+    g_free(w);
+}
+
+static gboolean ws_osd_hide(gpointer data) {
+    gtk_widget_set_visible(GTK_WIDGET(g_ws_win), false);
+    g_ws_timer = 0;
+    return G_SOURCE_REMOVE;
+}
+
+static void ws_osd_show(void) {
+    if (!g_ws_win) {
+        g_ws_win = GTK_WINDOW(gtk_application_window_new(g_sw->app));
+        gtk_widget_add_css_class(GTK_WIDGET(g_ws_win), "obwl-switcher");
+        gtk_layer_init_for_window(g_ws_win);
+        gtk_layer_set_layer(g_ws_win, GTK_LAYER_SHELL_LAYER_OVERLAY);
+        gtk_layer_set_namespace(g_ws_win, "obwl-workspaces");
+        gtk_layer_set_keyboard_mode(g_ws_win, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+        g_ws_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, CARD_GAP);
+        gtk_widget_add_css_class(g_ws_row, "switcher-panel");
+        gtk_window_set_child(g_ws_win, g_ws_row);
+    }
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(g_ws_row)))
+        gtk_box_remove(GTK_BOX(g_ws_row), child);
+
+    for (guint i = 0; i < g_ws->len; i++) {
+        WsEntry *w = g_ptr_array_index(g_ws, i);
+        GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+        gtk_widget_add_css_class(card, "ws-card");
+        if (w->active) gtk_widget_add_css_class(card, "current");
+        GtkWidget *name = gtk_label_new(w->name ? w->name : "?");
+        gtk_widget_add_css_class(name, "ws-name");
+        gtk_box_append(GTK_BOX(card), name);
+
+        GtkWidget *apps = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        gtk_widget_set_halign(apps, GTK_ALIGN_CENTER);
+        int shown = 0;
+        for (guint j = 0; j < g_sw->windows->len && shown < 5; j++) {
+            WinEntry *e = g_ptr_array_index(g_sw->windows, j);
+            if (e->ws && w->name && strcmp(e->ws, w->name) == 0) {
+                gtk_box_append(GTK_BOX(apps), app_icon(e->app_id, 24));
+                shown++;
+            }
+        }
+        if (!shown) {
+            GtkWidget *empty = gtk_label_new("Empty");
+            gtk_widget_add_css_class(empty, "dim-label");
+            gtk_box_append(GTK_BOX(apps), empty);
+        }
+        gtk_widget_set_size_request(apps, -1, 24);
+        gtk_box_append(GTK_BOX(card), apps);
+        gtk_box_append(GTK_BOX(g_ws_row), card);
+    }
+    gtk_window_present(g_ws_win);
+    if (g_ws_timer) g_source_remove(g_ws_timer);
+    g_ws_timer = g_timeout_add(900, ws_osd_hide, NULL);
+}
+
+static void ws_name(void *data, struct ext_workspace_handle_v1 *h, const char *name) {
+    WsEntry *w = data;
+    g_free(w->name);
+    w->name = g_strdup(name);
+}
+
+static void ws_state(void *data, struct ext_workspace_handle_v1 *h, uint32_t state) {
+    ((WsEntry *)data)->active = state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE;
+}
+
+static void ws_removed(void *data, struct ext_workspace_handle_v1 *h) {
+    g_ptr_array_remove(g_ws, data);
+    ext_workspace_handle_v1_destroy(h);
+}
+
+static void ws_ignore_str(void *data, struct ext_workspace_handle_v1 *h, const char *s) {}
+static void ws_ignore_arr(void *data, struct ext_workspace_handle_v1 *h, struct wl_array *a) {}
+static void ws_ignore_u32(void *data, struct ext_workspace_handle_v1 *h, uint32_t v) {}
+
+// a NULL slot aborts on the first such event
+static const struct ext_workspace_handle_v1_listener ws_listener = {
+    .id = ws_ignore_str, .name = ws_name, .coordinates = ws_ignore_arr,
+    .state = ws_state, .capabilities = ws_ignore_u32, .removed = ws_removed,
+};
+
+static void grp_u32(void *d, struct ext_workspace_group_handle_v1 *g, uint32_t v) {}
+static void grp_out(void *d, struct ext_workspace_group_handle_v1 *g, struct wl_output *o) {}
+static void grp_ws(void *d, struct ext_workspace_group_handle_v1 *g, struct ext_workspace_handle_v1 *w) {}
+static void grp_removed(void *d, struct ext_workspace_group_handle_v1 *g) {
+    ext_workspace_group_handle_v1_destroy(g);
+}
+
+static const struct ext_workspace_group_handle_v1_listener grp_listener = {
+    .capabilities = grp_u32, .output_enter = grp_out, .output_leave = grp_out,
+    .workspace_enter = grp_ws, .workspace_leave = grp_ws, .removed = grp_removed,
+};
+
+static void wsm_group(void *data, struct ext_workspace_manager_v1 *m, struct ext_workspace_group_handle_v1 *g) {
+    ext_workspace_group_handle_v1_add_listener(g, &grp_listener, NULL);
+}
+
+static void wsm_workspace(void *data, struct ext_workspace_manager_v1 *m, struct ext_workspace_handle_v1 *h) {
+    WsEntry *w = g_new0(WsEntry, 1);
+    w->handle = h;
+    g_ptr_array_add(g_ws, w);
+    ext_workspace_handle_v1_add_listener(h, &ws_listener, w);
+}
+
+// a changed active workspace after the first batch is a switch worth showing
+static void wsm_done(void *data, struct ext_workspace_manager_v1 *m) {
+    for (guint i = 0; i < g_ws->len; i++) {
+        WsEntry *w = g_ptr_array_index(g_ws, i);
+        if (!w->active || !w->name || g_strcmp0(w->name, g_ws_current) == 0) continue;
+        bool first = g_ws_current == NULL;
+        g_free(g_ws_current);
+        g_ws_current = g_strdup(w->name);
+        if (!first) ws_osd_show();
+        break;
+    }
+}
+
+static void wsm_finished(void *data, struct ext_workspace_manager_v1 *m) {}
+
+static const struct ext_workspace_manager_v1_listener wsm_listener = {
+    .workspace_group = wsm_group, .workspace = wsm_workspace,
+    .done = wsm_done, .finished = wsm_finished,
+};
+
 static GtkWidget *make_card(WinEntry *e) {
     GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_add_css_class(card, "switcher-card");
     gtk_widget_set_halign(card, GTK_ALIGN_CENTER);
     if (e->minimized) gtk_widget_add_css_class(card, "minimized");
 
-    GDesktopAppInfo *info = NULL;
-    if (e->app_id && *e->app_id) {
-        char *desktop_id = g_strdup_printf("%s.desktop", e->app_id);
-        info = g_desktop_app_info_new(desktop_id);
-        g_free(desktop_id);
-    }
-
-    GtkWidget *icon;
-    if (info) {
-        GIcon *gicon = g_app_info_get_icon(G_APP_INFO(info));
-        icon = gtk_image_new_from_gicon(gicon);
-        g_object_unref(info);
-    } else {
-        icon = gtk_image_new_from_icon_name("application-x-executable-symbolic");
-    }
-    gtk_image_set_pixel_size(GTK_IMAGE(icon), ICON_SIZE);
+    GtkWidget *icon = app_icon(e->app_id, ICON_SIZE);
     gtk_widget_set_valign(icon, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(card), icon);
     e->icon_img = icon;
@@ -381,7 +538,12 @@ static void handle_done(void *data,
     }
     e->active    = e->pending_active;
     e->minimized = e->pending_minimized;
+    if (e->active && g_ws_current) {
+        g_free(e->ws);
+        e->ws = g_strdup(g_ws_current);
+    }
     g_sw->needs_rebuild = true;
+    if (g_sw->visible) rebuild_switcher_ui();
 }
 
 static void handle_closed(void *data,
@@ -395,6 +557,7 @@ static void handle_closed(void *data,
             zwlr_foreign_toplevel_handle_v1_destroy(handle);
             g_ptr_array_remove_index(g_sw->windows, i);
             g_sw->needs_rebuild = true;
+            if (g_sw->visible) rebuild_switcher_ui();
             return;
         }
     }
@@ -450,6 +613,10 @@ static void on_global(void *data, struct wl_registry *reg, uint32_t name,
         sw->mgr = wl_registry_bind(reg, name,
             &zwlr_foreign_toplevel_manager_v1_interface, MIN(version, 3u));
         zwlr_foreign_toplevel_manager_v1_add_listener(sw->mgr, &mgr_listener, sw);
+    } else if (strcmp(interface, ext_workspace_manager_v1_interface.name) == 0) {
+        struct ext_workspace_manager_v1 *wsm = wl_registry_bind(reg, name,
+            &ext_workspace_manager_v1_interface, MIN(version, 1u));
+        ext_workspace_manager_v1_add_listener(wsm, &wsm_listener, NULL);
     } else if (strcmp(interface, "wl_seat") == 0 && !sw->seat) {
         sw->seat = wl_registry_bind(reg, name, &wl_seat_interface, MIN(version, 4u));
     }
@@ -463,17 +630,6 @@ static const struct wl_registry_listener registry_listener = {
     .global        = on_global,
     .global_remove = on_global_remove,
 };
-
-
-static gboolean dispatch_wayland(gpointer user_data) {
-    SwitcherState *sw = user_data;
-    if (!sw->display) return G_SOURCE_REMOVE;
-    wl_display_dispatch_pending(sw->display);
-    wl_display_flush(sw->display);
-    if (sw->needs_rebuild && sw->visible)
-        rebuild_switcher_ui();
-    return G_SOURCE_CONTINUE;
-}
 
 
 static void build_window(GtkApplication *app) {
@@ -550,19 +706,18 @@ static void app_activate(GtkApplication *app, gpointer data) {
     g_sw = g_new0(SwitcherState, 1);
     g_sw->app     = app;
     g_sw->windows = g_ptr_array_new_with_free_func(win_entry_free);
+    g_ws = g_ptr_array_new_with_free_func(ws_entry_free);
     g_sw->selected = 0;
 
     build_window(app);
 
-    /* no roundtrip here: reading the fd GTK4 also manages corrupts
-     * libwayland state so flush and let the dispatch timer drain replies */
+    // no roundtrip since reading the fd gtk4 also manages corrupts libwayland
     GdkDisplay *gdk_dpy = gdk_display_get_default();
     if (GDK_IS_WAYLAND_DISPLAY(gdk_dpy)) {
         g_sw->display  = gdk_wayland_display_get_wl_display(gdk_dpy);
         g_sw->registry = wl_display_get_registry(g_sw->display);
         wl_registry_add_listener(g_sw->registry, &registry_listener, g_sw);
         wl_display_flush(g_sw->display);
-        g_sw->dispatch_timer = g_timeout_add(200, dispatch_wayland, g_sw);
     } else {
         log_warn("switcher: not a wayland display");
     }
@@ -604,7 +759,6 @@ int main(int argc, char *argv[]) {
 
     int status = g_application_run(G_APPLICATION(app), argc, argv);
     if (g_sw) {
-        if (g_sw->dispatch_timer) g_source_remove(g_sw->dispatch_timer);
         if (g_sw->mgr)      zwlr_foreign_toplevel_manager_v1_stop(g_sw->mgr);
         if (g_sw->registry) wl_registry_destroy(g_sw->registry);
         g_ptr_array_free(g_sw->windows, true);
