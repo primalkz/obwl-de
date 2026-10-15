@@ -17,13 +17,15 @@ static GtkWidget  *g_label   = NULL;
 static guint       g_hide_id = 0;
 
 static const char OSD_CSS[] =
-    "window.osd {"
+    // the card sits inside a bare window so its shadow is not clipped
+    "window.osd { background: none; border: none; box-shadow: none; outline: none; }"
+    ".osd-pill {"
     "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
-    "  border-radius: 12px;"
-    "  border: 1px solid alpha(@theme_fg_color, 0.10);"
-    "  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.40),"
-    "              0 2px 6px rgba(0, 0, 0, 0.24),"
-    "              inset 0 1px 0 alpha(@theme_fg_color, 0.06);"
+    "  border-radius: 24px;"
+    "  border: 1px solid alpha(@theme_fg_color, 0.08);"
+    "  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);"
+    "  padding: 12px 18px;"
+    "  margin: 12px;"
     "}"
     "window.osd image {"
     "  color: @theme_fg_color;"
@@ -31,19 +33,19 @@ static const char OSD_CSS[] =
     "}"
     "window.osd progressbar trough {"
     "  background-color: alpha(@theme_fg_color, 0.14);"
-    "  border-radius: 3px;"
-    "  min-height: 5px;"
+    "  border-radius: 4px;"
+    "  min-height: 8px;"
     "}"
     "window.osd progressbar progress {"
     "  background-color: @theme_selected_bg_color;"
-    "  border-radius: 3px;"
-    "  min-height: 5px;"
+    "  border-radius: 4px;"
+    "  min-height: 8px;"
     "}"
     ".osd-label {"
-    "  font-size: 11px;"
     "  font-weight: 600;"
+    "  font-feature-settings: \"tnum\";"
     "  color: @theme_fg_color;"
-    "  opacity: 0.55;"
+    "  opacity: 0.8;"
     "}";
 
 static gboolean hide_osd(gpointer data) {
@@ -218,35 +220,30 @@ static void build_osd_window(void) {
     gtk_layer_init_for_window(g_win);
     gtk_layer_set_layer(g_win, GTK_LAYER_SHELL_LAYER_OVERLAY);
     gtk_layer_set_namespace(g_win, "obwl-osd");
-    gtk_layer_set_exclusive_zone(g_win, -1);
+    // zone 0 keeps it above the bottom bar or dock instead of on top of it
+    gtk_layer_set_exclusive_zone(g_win, 0);
     gtk_layer_set_keyboard_mode(g_win, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
     gtk_layer_set_anchor(g_win, GTK_LAYER_SHELL_EDGE_BOTTOM, true);
-    gtk_layer_set_margin(g_win, GTK_LAYER_SHELL_EDGE_BOTTOM, 60);
+    gtk_layer_set_margin(g_win, GTK_LAYER_SHELL_EDGE_BOTTOM, 12);
 
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk_widget_set_margin_start(box,   16);
-    gtk_widget_set_margin_end(box,     16);
-    gtk_widget_set_margin_top(box,     12);
-    gtk_widget_set_margin_bottom(box,  12);
-    gtk_widget_set_size_request(box, 220, -1);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
+    gtk_widget_add_css_class(box, "osd-pill");
+    gtk_widget_set_size_request(box, 280, -1);
 
     g_icon = gtk_image_new_from_icon_name("audio-volume-medium-symbolic");
-    gtk_image_set_pixel_size(GTK_IMAGE(g_icon), 22);
+    gtk_image_set_pixel_size(GTK_IMAGE(g_icon), 16);
     gtk_box_append(GTK_BOX(box), g_icon);
-
-    GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    gtk_widget_set_hexpand(inner, true);
 
     g_bar = gtk_progress_bar_new();
     gtk_widget_set_hexpand(g_bar, true);
-    gtk_box_append(GTK_BOX(inner), g_bar);
+    gtk_widget_set_valign(g_bar, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(box), g_bar);
 
     g_label = gtk_label_new("");
     gtk_widget_add_css_class(g_label, "osd-label");
-    gtk_widget_set_halign(g_label, GTK_ALIGN_END);
-    gtk_box_append(GTK_BOX(inner), g_label);
-
-    gtk_box_append(GTK_BOX(box), inner);
+    gtk_label_set_width_chars(GTK_LABEL(g_label), 5);
+    gtk_label_set_xalign(GTK_LABEL(g_label), 1);
+    gtk_box_append(GTK_BOX(box), g_label);
     gtk_window_set_child(g_win, box);
 
     GtkCssProvider *css = gtk_css_provider_new();

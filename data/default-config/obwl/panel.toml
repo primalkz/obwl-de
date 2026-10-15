@@ -13,15 +13,15 @@ mode   = "panel"
 [[panels]]
 id     = "dock"
 edge   = "bottom"
-size   = 64
+size   = 72
 preset = "dock"
 mode   = "dock"
 
 [layout.mac]
 # top panel: menu + active app name, centered clock, status widgets
-start  = ["menu-button", "active-app"]
+start  = ["menu-button", "workspaces", "active-app"]
 center = ["clock"]
-end    = ["battery", "volume", "network", "quick-settings"]
+end    = ["tray", ["network", "volume", "battery"]]
 
 [layout.windows]
 # windows-style: start button + taskbar, right side status + clock

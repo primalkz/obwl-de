@@ -183,33 +183,40 @@ popover.background label.dim-label { opacity: 0.55; }
 .qs-tile.active .qs-tile-sub { opacity: 0.85; }
 .qs-tile image { color: inherit; }
 
-/* dock mode: floating island with glass-like depth */
-window.panel.dock {
-    background-color: alpha(@theme_bg_color, 0.88);
+/* the card lives on the inner box since the layer surface would clip a window shadow */
+window.panel.dock { background: none; border: none; box-shadow: none; }
+window.panel.dock > .panel-main {
+    background-color: alpha(@theme_bg_color, 0.90);
     border-radius: 18px;
     border: 1px solid alpha(@theme_fg_color, 0.10);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.40),
-                0 2px 6px rgba(0, 0, 0, 0.24),
-                inset 0 1px 0 alpha(@theme_fg_color, 0.06);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+    margin: 4px;
 }
 /* dock taskbar buttons: larger, icon-only, no text label */
 window.panel.dock .panel-taskbar-btn {
     border-radius: 12px;
-    padding: 6px 8px;
-    border: 2px solid transparent;
+    padding: 4px 6px;
     min-width: 0;
 }
-window.panel.dock .panel-taskbar-btn.active {
-    background-color: alpha(@theme_selected_bg_color, 0.20);
-    border-color: alpha(@theme_selected_bg_color, 0.60);
+
+/* outrank the button.flat reset above or it wipes the background image */
+window.panel button.flat.panel-taskbar-btn.active { background-color: alpha(@theme_fg_color, 0.10); }
+/* short grey line per open app and a longer accent line when focused */
+window.panel button.flat.panel-taskbar-btn.running {
+    background-repeat: no-repeat;
+    background-position: center bottom;
+    background-image: linear-gradient(alpha(@theme_fg_color, 0.55), alpha(@theme_fg_color, 0.55));
+    background-size: 8px 3px;
 }
-window.panel.dock .taskbar-dot {
-    color: @theme_selected_bg_color;
-    font-size: 7px;
-    margin-top: -4px;
+window.panel button.flat.panel-taskbar-btn.running.active {
+    background-image: linear-gradient(@theme_selected_bg_color, @theme_selected_bg_color);
+    background-size: 18px 3px;
 }
-window.panel.dock .taskbar-dot.active {
-    font-size: 9px;
+/* mac dock: a small dot under every open app */
+window.panel.dock button.flat.panel-taskbar-btn.running,
+window.panel.dock button.flat.panel-taskbar-btn.running.active {
+    background-image: radial-gradient(circle, alpha(@theme_fg_color, 0.75) 2px, transparent 2.6px);
+    background-size: 6px 6px;
 }
 
 .qs-slider-row { padding: 6px 0; }

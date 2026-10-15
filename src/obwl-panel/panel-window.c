@@ -190,7 +190,7 @@ static void dock_set_hidden(PanelWindow *p, bool hidden) {
         extent = gtk_widget_get_width(GTK_WIDGET(p->win));
     if (extent <= 0) extent = p->size;
 
-    int normal_margin = p->dock_mode ? 8 : 0;
+    int normal_margin = p->dock_mode ? 4 : 0;
     int margin = hidden ? -(extent - AUTOHIDE_PEEK_PX) : normal_margin;
     gtk_layer_set_margin(p->win, layer_edge_for(p->edge), margin);
 }
@@ -243,8 +243,8 @@ static void apply_layer_geometry(PanelWindow *p) {
     case OBWL_EDGE_BOTTOM:
         gtk_layer_set_anchor(p->win, GTK_LAYER_SHELL_EDGE_LEFT,  false);
         gtk_layer_set_anchor(p->win, GTK_LAYER_SHELL_EDGE_RIGHT, false);
-        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_TOP,    8);
-        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_BOTTOM, 8);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_TOP,    4);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_BOTTOM, 4);
         gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_LEFT,  32);
         gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_RIGHT, 32);
         break;
@@ -252,8 +252,8 @@ static void apply_layer_geometry(PanelWindow *p) {
     case OBWL_EDGE_RIGHT:
         gtk_layer_set_anchor(p->win, GTK_LAYER_SHELL_EDGE_TOP,    false);
         gtk_layer_set_anchor(p->win, GTK_LAYER_SHELL_EDGE_BOTTOM, false);
-        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_LEFT,   8);
-        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_RIGHT,  8);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_LEFT,   4);
+        gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_RIGHT,  4);
         gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_TOP,   32);
         gtk_layer_set_margin(p->win, GTK_LAYER_SHELL_EDGE_BOTTOM, 32);
         break;
@@ -576,6 +576,7 @@ PanelWindow *panel_window_new(GtkApplication *app, int panel_idx, GdkMonitor *mo
         : GTK_ORIENTATION_HORIZONTAL;
 
     p->box_main = gtk_center_box_new();
+    gtk_widget_add_css_class(p->box_main, "panel-main");
     gtk_orientable_set_orientation(GTK_ORIENTABLE(p->box_main), orient);
     p->box_start  = gtk_box_new(orient, 4);
     p->box_center = gtk_box_new(orient, 4);

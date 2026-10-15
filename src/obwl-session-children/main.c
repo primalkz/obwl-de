@@ -79,6 +79,25 @@ static gboolean run_autostart(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+// portals need graphical-session.target so the unit lives in the runtime dir
+static void session_target(bool up) {
+    if (up) {
+        char *dir = g_build_filename(g_get_user_runtime_dir(), "systemd", "user", NULL);
+        char *unit = g_build_filename(dir, "obwl-session.target", NULL);
+        g_mkdir_with_parents(dir, 0755);
+        g_file_set_contents(unit,
+            "[Unit]\nDescription=obwl session\n"
+            "BindsTo=graphical-session.target\n"
+            "Wants=graphical-session-pre.target\n"
+            "After=graphical-session-pre.target\n", -1, NULL);
+        g_free(unit);
+        g_free(dir);
+        g_spawn_command_line_sync("systemctl --user daemon-reload", NULL, NULL, NULL, NULL);
+    }
+    g_spawn_command_line_sync(up ? "systemctl --user start obwl-session.target"
+                                 : "systemctl --user stop obwl-session.target", NULL, NULL, NULL, NULL);
+}
+
 static gboolean on_sigterm(gpointer data) {
     (void)data;
     log_info("SIGTERM received - shutting down");
@@ -155,6 +174,7 @@ int main(int argc, char *argv[]) {
     g_unix_signal_add(SIGTERM, on_sigterm, NULL);
     g_unix_signal_add(SIGINT,  on_sigterm, NULL);
 
+    session_target(true);
     log_info("starting DE components");
     supervise_start(children, G_N_ELEMENTS(children));
 
@@ -164,6 +184,7 @@ int main(int argc, char *argv[]) {
 
     log_info("shutting down children");
     supervise_stop(3000);
+    session_target(false);
 
     g_main_loop_unref(g_loop);
     return 0;
