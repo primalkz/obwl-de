@@ -1529,11 +1529,25 @@ static void rebuild_panels_ui(GtkWidget *panels_ui) {
     config_free(cfg);
 }
 
-static void on_panel_font_size_changed(GtkSpinButton *spin, gpointer data) {
-    (void)data;
-    int v = (int)gtk_spin_button_get_value(spin);
-    write_toml_int(config_path("panel.toml"), NULL, "font_size", v);
+static const char *panel_font_labels[] = {
+    "8","9","10","11","12","13","14","15","16","17","18","19","20",
+    "21","22","23","24","25","26","27","28", NULL
+};
+
+static void on_panel_font_size_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
+    (void)p; (void)data;
+    guint i = gtk_drop_down_get_selected(dd);
+    if (i > 20) return;
+    write_toml_int(config_path("panel.toml"), NULL, "font_size", 8 + (int)i);
     ipc_call("org.obwl.Panel", "/org/obwl/Panel", "org.obwl.Panel", "Reload", NULL);
+}
+
+static void on_show_pct_toggled(GtkSwitch *sw, GParamSpec *p, gpointer data) {
+    char section[64];
+    snprintf(section, sizeof(section), "modules.%s", (const char *)g_object_get_data(G_OBJECT(sw), "module"));
+    write_toml_raw(config_path("panel.toml"), section, "show_percentage",
+        gtk_switch_get_active(sw) ? "true" : "false");
+    broadcast("panel");
 }
 
 static GtkWidget *build_panel_page(void) {
@@ -1576,17 +1590,38 @@ static GtkWidget *build_panel_page(void) {
     gtk_box_append(GTK_BOX(add_row), add_btn);
     gtk_box_append(GTK_BOX(page), add_row);
 
+    // battery shows its percentage by default and volume does not
+    gtk_box_append(GTK_BOX(page), section_header("Status Icons"));
+    GtkWidget *status_group = make_group();
+    toml_table_t *scfg = config_load(config_path("panel.toml"));
+    toml_table_t *smods = config_table(scfg, "modules");
+    const struct { const char *label, *module; bool def; } pct[] = {
+        {"Battery percentage", "battery", true},
+        {"Volume percentage", "volume", false},
+    };
+    for (guint i = 0; i < G_N_ELEMENTS(pct); i++) {
+        GtkWidget *sw = gtk_switch_new();
+        gtk_switch_set_active(GTK_SWITCH(sw), config_bool(
+            smods ? toml_table_in(smods, pct[i].module) : NULL, "show_percentage", pct[i].def));
+        g_object_set_data(G_OBJECT(sw), "module", (gpointer)pct[i].module);
+        g_signal_connect(sw, "notify::active", G_CALLBACK(on_show_pct_toggled), NULL);
+        group_add(status_group, srow(pct[i].label, NULL, sw, 16));
+    }
+    config_free(scfg);
+    gtk_box_append(GTK_BOX(page), status_group);
+
     gtk_box_append(GTK_BOX(page), section_header("Panel Text"));
     GtkWidget *text_group = make_group();
     toml_table_t *pfcfg = config_load(config_path("panel.toml"));
     long cur_fs = config_int(pfcfg, "font_size", 13);
     config_free(pfcfg);
-    GtkWidget *fs_spin = gtk_spin_button_new_with_range(8, 28, 1);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(fs_spin), (double)cur_fs);
-    g_signal_connect(fs_spin, "value-changed",
+    GtkWidget *fs_dd = dd_new_strings(panel_font_labels);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(fs_dd),
+        (guint)CLAMP(cur_fs, 8, 28) - 8);
+    g_signal_connect(fs_dd, "notify::selected",
         G_CALLBACK(on_panel_font_size_changed), NULL);
     group_add(text_group, srow("Font Size",
-        "Text size for clock, taskbar, and indicators", fs_spin, 16));
+        "Text size for clock, taskbar, and indicators", fs_dd, 16));
     gtk_box_append(GTK_BOX(page), text_group);
 
     gtk_box_append(GTK_BOX(page), section_header("App Launcher"));
@@ -2645,29 +2680,121 @@ typedef struct {
     const char *stack_name;
 } NavItem;
 
+// the first page shows what this machine is plus the few things people change most
+static GtkWidget *build_home_page(void) {
+    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_margin_start(page, 24);
+    gtk_widget_set_margin_end(page, 24);
+    gtk_widget_set_margin_top(page, 20);
+    gtk_widget_set_margin_bottom(page, 20);
+
+    // scaled on load so a 4k wallpaper doesn't sit full size in memory
+    toml_table_t *wcfg = config_load(config_path("wallpaper.toml"));
+    const char *img = config_str(wcfg, "image", "");
+    GtkWidget *hero = gtk_picture_new();
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    GdkPixbuf *pb = *img ? gdk_pixbuf_new_from_file_at_scale(img, 1120, -1, true, NULL) : NULL;
+    if (pb) {
+        GdkTexture *tex = gdk_texture_new_for_pixbuf(pb);
+        gtk_picture_set_paintable(GTK_PICTURE(hero), GDK_PAINTABLE(tex));
+        g_object_unref(tex);
+        g_object_unref(pb);
+    }
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    config_free(wcfg);
+    gtk_picture_set_content_fit(GTK_PICTURE(hero), GTK_CONTENT_FIT_COVER);
+    gtk_widget_set_size_request(hero, -1, 200);
+    gtk_widget_add_css_class(hero, "home-hero");
+    gtk_widget_set_overflow(hero, GTK_OVERFLOW_HIDDEN);
+    gtk_box_append(GTK_BOX(page), hero);
+
+    char *os = g_get_os_info(G_OS_INFO_KEY_PRETTY_NAME);
+    GtkWidget *title = gtk_label_new(os ? os : "Linux");
+    g_free(os);
+    gtk_widget_add_css_class(title, "title-2");
+    gtk_widget_set_halign(title, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(title, 16);
+    gtk_box_append(GTK_BOX(page), title);
+    char *who = g_strdup_printf("%s on %s", g_get_real_name(), g_get_host_name());
+    GtkWidget *sub = gtk_label_new(who);
+    g_free(who);
+    gtk_widget_add_css_class(sub, "dim-label");
+    gtk_widget_set_halign(sub, GTK_ALIGN_START);
+    gtk_box_append(GTK_BOX(page), sub);
+
+    gtk_box_append(GTK_BOX(page), section_header("Quick settings"));
+    GtkWidget *group = make_group();
+
+    group_add(group, srow("Dark style", NULL, dark_switch(), 16));
+
+    GtkWidget *wp = gtk_button_new_with_label("Change...");
+    g_signal_connect(wp, "clicked", G_CALLBACK(on_wallpaper_btn), NULL);
+    group_add(group, srow("Wallpaper", NULL, wp, 16));
+
+    GtkWidget *layout_dd = layout_dropdown(NULL);
+    group_add(group, srow("Panel layout", NULL, layout_dd, 16));
+
+    gtk_box_append(GTK_BOX(page), group);
+    return page;
+}
+
 static const NavItem NAV[] = {
-    {"Appearance", "preferences-desktop",       "appearance"},
-    {"Wi-Fi",      "network-wireless",          "network"},
-    {"Bluetooth",  "bluetooth",                 "bluetooth"},
-    {"Displays",   "preferences-desktop-display", "displays"},
-    {"Fonts",      "preferences-desktop-font",  "fonts"},
-    {"Panel",      "preferences-other",         "panel"},
-    {"Desktop",    "preferences-system",        "desktop"},
-    {"Desktop Menu", "applications-other",      "menu"},
-    {"Mouse & Touchpad", "input-mouse",         "input"},
-    {"Keyboard",   "input-keyboard",            "keyboard"},
-    {"Shortcuts",  "preferences-desktop-keyboard-shortcuts", "shortcuts"},
-    {"Power",      "applications-system",       "power"},
-    {"Control Center", "preferences-system-notifications", "control"},
-    {"About",      "help-about",                "about"},
+    {"Home",       "go-home-symbolic",          "home"},
+    {"Wi-Fi",      "network-wireless-symbolic", "network"},
+    {"Bluetooth",  "bluetooth-active-symbolic", "bluetooth"},
+    {"Appearance", "preferences-desktop-appearance-symbolic", "appearance"},
+    {"Fonts",      "font-x-generic-symbolic", "fonts"},
+    {"Panel",      "view-dual-symbolic", "panel"},
+    {"Desktop",    "user-desktop-symbolic", "desktop"},
+    {"Desktop Menu", "open-menu-symbolic", "menu"},
+    {"Control Center", "view-grid-symbolic", "control"},
+    {"Displays",   "video-display-symbolic", "displays"},
+    {"Mouse & Touchpad", "input-mouse-symbolic", "input"},
+    {"Keyboard",   "input-keyboard-symbolic", "keyboard"},
+    {"Shortcuts",  "preferences-desktop-keyboard-shortcuts-symbolic", "shortcuts"},
+    {"Power",      "power-profile-balanced-symbolic", "power"},
+    {"About",      "help-about-symbolic", "about"},
 };
+
+// pages are built on first visit so the stack starts with empty placeholders
+static GtkWidget *(*page_builder(const char *name))(void) {
+    static const struct { const char *name; GtkWidget *(*build)(void); } pages[] = {
+        {"home", build_home_page}, {"appearance", build_appearance_page},
+        {"network", build_network_page}, {"bluetooth", build_bluetooth_page},
+        {"displays", build_displays_page}, {"fonts", build_fonts_page},
+        {"panel", build_panel_page}, {"desktop", build_desktop_page},
+        {"menu", build_menu_page}, {"input", build_input_page},
+        {"keyboard", build_keyboard_page}, {"shortcuts", build_shortcuts_page},
+        {"power", build_power_page}, {"control", build_control_page},
+        {"about", build_about_page},
+    };
+    for (guint i = 0; i < G_N_ELEMENTS(pages); i++)
+        if (strcmp(pages[i].name, name) == 0) return pages[i].build;
+    return NULL;
+}
+
+// rows that start the connectivity look devices and about groups
+static void nav_header(GtkListBoxRow *row, GtkListBoxRow *before, gpointer data) {
+    int i = gtk_list_box_row_get_index(row);
+    bool starts = i == 1 || i == 3 || i == 9 || i == 14;
+    if (starts && !gtk_list_box_row_get_header(row)) {
+        GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+        gtk_widget_add_css_class(sep, "nav-sep");
+        gtk_list_box_row_set_header(row, sep);
+    }
+}
 
 static void on_nav_selected(GtkListBox *lb, GtkListBoxRow *row, gpointer stack) {
     (void)lb;
     if (!row) return;
     int idx = gtk_list_box_row_get_index(row);
-    if (idx >= 0 && idx < (int)G_N_ELEMENTS(NAV))
-        gtk_stack_set_visible_child_name(GTK_STACK(stack), NAV[idx].stack_name);
+    if (idx < 0 || idx >= (int)G_N_ELEMENTS(NAV)) return;
+    const char *name = NAV[idx].stack_name;
+    GtkWidget *page = gtk_stack_get_child_by_name(GTK_STACK(stack), name);
+    GtkWidget *(*build)(void) = page_builder(name);
+    if (page && build && !gtk_widget_get_first_child(page))
+        gtk_box_append(GTK_BOX(page), build());
+    gtk_stack_set_visible_child_name(GTK_STACK(stack), name);
 }
 
 // labwc draws the decorations so no CSD css
@@ -2707,6 +2834,12 @@ static void app_activate(GtkApplication *app, gpointer data) {
     gtk_window_set_default_size(win, 820, 580);
     gtk_window_set_title(win, "Settings");
 
+    GtkWidget *hb = gtk_header_bar_new();
+    GtkWidget *hb_title = gtk_label_new("Settings");
+    gtk_widget_add_css_class(hb_title, "heading");
+    gtk_header_bar_set_title_widget(GTK_HEADER_BAR(hb), hb_title);
+    gtk_window_set_titlebar(win, hb);
+
     GtkEventController *key_ctrl = gtk_event_controller_key_new();
     g_signal_connect(key_ctrl, "key-pressed", G_CALLBACK(on_settings_key_pressed), win);
     gtk_widget_add_controller(GTK_WIDGET(win), key_ctrl);
@@ -2725,6 +2858,7 @@ static void app_activate(GtkApplication *app, gpointer data) {
 
     GtkWidget *sidebar = gtk_list_box_new();
     gtk_widget_add_css_class(sidebar, "navigation-sidebar");
+    gtk_list_box_set_header_func(GTK_LIST_BOX(sidebar), nav_header, NULL, NULL);
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(sidebar), GTK_SELECTION_BROWSE);
 
     for (int i = 0; i < (int)G_N_ELEMENTS(NAV); i++) {
@@ -2746,23 +2880,14 @@ static void app_activate(GtkApplication *app, gpointer data) {
     }
 
     GtkWidget *stack = gtk_stack_new();
+    // short pages would otherwise inherit the tallest page height
+    gtk_stack_set_vhomogeneous(GTK_STACK(stack), false);
     gtk_stack_set_transition_type(GTK_STACK(stack), GTK_STACK_TRANSITION_TYPE_CROSSFADE);
     gtk_stack_set_transition_duration(GTK_STACK(stack), 150);
 
-    gtk_stack_add_named(GTK_STACK(stack), build_appearance_page(), "appearance");
-    gtk_stack_add_named(GTK_STACK(stack), build_network_page(),    "network");
-    gtk_stack_add_named(GTK_STACK(stack), build_bluetooth_page(),  "bluetooth");
-    gtk_stack_add_named(GTK_STACK(stack), build_displays_page(),   "displays");
-    gtk_stack_add_named(GTK_STACK(stack), build_fonts_page(),      "fonts");
-    gtk_stack_add_named(GTK_STACK(stack), build_panel_page(),      "panel");
-    gtk_stack_add_named(GTK_STACK(stack), build_desktop_page(),    "desktop");
-    gtk_stack_add_named(GTK_STACK(stack), build_menu_page(),       "menu");
-    gtk_stack_add_named(GTK_STACK(stack), build_input_page(),      "input");
-    gtk_stack_add_named(GTK_STACK(stack), build_keyboard_page(),   "keyboard");
-    gtk_stack_add_named(GTK_STACK(stack), build_shortcuts_page(),  "shortcuts");
-    gtk_stack_add_named(GTK_STACK(stack), build_power_page(),      "power");
-    gtk_stack_add_named(GTK_STACK(stack), build_control_page(),    "control");
-    gtk_stack_add_named(GTK_STACK(stack), build_about_page(),      "about");
+    for (guint i = 0; i < G_N_ELEMENTS(NAV); i++)
+        gtk_stack_add_named(GTK_STACK(stack), gtk_box_new(GTK_ORIENTATION_VERTICAL, 0),
+            NAV[i].stack_name);
 
     g_signal_connect(sidebar, "row-selected", G_CALLBACK(on_nav_selected), stack);
     gtk_list_box_select_row(GTK_LIST_BOX(sidebar),
