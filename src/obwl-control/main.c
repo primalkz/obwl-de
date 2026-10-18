@@ -105,24 +105,29 @@ static ControlState *g_ctrl = NULL;
 
 static void ctrl_hide(void);
 
+static void set_actions_open(bool open) {
+    gtk_revealer_set_reveal_child(GTK_REVEALER(g_ctrl->actions_reveal), open);
+    GtkWidget *btn = g_ctrl->actions_expand_btn;
+    gtk_image_set_from_icon_name(g_object_get_data(G_OBJECT(btn), "icon"),
+        open ? "pan-up-symbolic" : "pan-down-symbolic");
+    gtk_label_set_text(g_object_get_data(G_OBJECT(btn), "label"), open ? "Less" : "More");
+}
+
 static void on_expand_clicked(GtkButton *btn, gpointer data) {
-    (void)data;
     if (!g_ctrl || !g_ctrl->actions_reveal) return;
-    gboolean revealed = !gtk_revealer_get_reveal_child(GTK_REVEALER(g_ctrl->actions_reveal));
-    gtk_revealer_set_reveal_child(GTK_REVEALER(g_ctrl->actions_reveal), revealed);
-    gtk_button_set_icon_name(btn, revealed ? "pan-down-symbolic" : "pan-end-symbolic");
+    set_actions_open(!gtk_revealer_get_reveal_child(GTK_REVEALER(g_ctrl->actions_reveal)));
 }
 
 static void actions_panel_collapse(void) {
-    if (!g_ctrl) return;
-    if (g_ctrl->actions_reveal)
-        gtk_revealer_set_reveal_child(GTK_REVEALER(g_ctrl->actions_reveal), false);
-    if (g_ctrl->actions_expand_btn)
-        gtk_button_set_icon_name(GTK_BUTTON(g_ctrl->actions_expand_btn), "pan-end-symbolic");
+    if (g_ctrl && g_ctrl->actions_reveal && g_ctrl->actions_expand_btn)
+        set_actions_open(false);
 }
 
 
 static void apply_section_visibility(void);
+static double nightlight_opacity(void);
+static void nightlight_apply(bool state);
+static gboolean on_nightlight_toggled(GtkSwitch *sw, gboolean state, gpointer data);
 
 // g_free needs two args to fit GClosureNotify
 static void closure_free_cmd(gpointer data, GClosure *closure) {
@@ -410,7 +415,7 @@ static void on_dnd_toggled(GtkToggleButton *btn, gpointer data) {
     GtkWidget *icon = data;
     bool dnd = gtk_toggle_button_get_active(btn);
     gtk_image_set_from_icon_name(GTK_IMAGE(icon),
-        dnd ? "notification-disabled-symbolic" : "notification-alert-symbolic");
+        dnd ? "notifications-disabled-symbolic" : "preferences-system-notifications-symbolic");
     GDBusConnection *bus = g_application_get_dbus_connection(
         G_APPLICATION(g_ctrl->app));
     g_dbus_connection_call(bus,
@@ -583,22 +588,23 @@ static void build_window(GtkApplication *app) {
     gtk_widget_set_margin_top(actions, 6);
 
     GtkWidget *row1_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_widget_set_halign(row1_box, GTK_ALIGN_CENTER);
+    gtk_widget_set_hexpand(row1_box, true);
 
-    GtkWidget *row1 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *row1 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    gtk_box_set_homogeneous(GTK_BOX(row1), true);
+    gtk_widget_set_hexpand(row1, true);
 
     GtkWidget *dnd_btn = gtk_toggle_button_new();
     gtk_widget_add_css_class(dnd_btn, "flat");
     gtk_widget_add_css_class(dnd_btn, "ctrl-action");
     GtkWidget *dnd_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    GtkWidget *dnd_ic  = gtk_image_new_from_icon_name("notification-alert-symbolic");
-    gtk_image_set_pixel_size(GTK_IMAGE(dnd_ic), 22);
+    GtkWidget *dnd_ic  = gtk_image_new_from_icon_name("preferences-system-notifications-symbolic");
+    gtk_image_set_pixel_size(GTK_IMAGE(dnd_ic), 16);
     gtk_widget_set_halign(dnd_ic, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(dnd_ic, GTK_ALIGN_CENTER);
-    GtkWidget *dnd_lbl = gtk_label_new("Do Not\nDisturb");
-    gtk_widget_add_css_class(dnd_lbl, "caption");
+    GtkWidget *dnd_lbl = action_label("Do Not Disturb");
     gtk_label_set_justify(GTK_LABEL(dnd_lbl), GTK_JUSTIFY_CENTER);
-    gtk_box_append(GTK_BOX(dnd_col), dnd_ic);
+    gtk_box_append(GTK_BOX(dnd_col), action_icon(dnd_ic));
     gtk_box_append(GTK_BOX(dnd_col), dnd_lbl);
     gtk_button_set_child(GTK_BUTTON(dnd_btn), dnd_col);
     g_signal_connect(dnd_btn, "toggled", G_CALLBACK(on_dnd_toggled), dnd_ic);
@@ -635,12 +641,11 @@ static void build_window(GtkApplication *app) {
 
         GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
         GtkWidget *ic  = gtk_image_new_from_icon_name(top_btns[i].icon);
-        gtk_image_set_pixel_size(GTK_IMAGE(ic), 22);
+        gtk_image_set_pixel_size(GTK_IMAGE(ic), 16);
         gtk_widget_set_halign(ic, GTK_ALIGN_CENTER);
         gtk_widget_set_valign(ic, GTK_ALIGN_CENTER);
-        GtkWidget *lbl = gtk_label_new(top_btns[i].label);
-        gtk_widget_add_css_class(lbl, "caption");
-        gtk_box_append(GTK_BOX(col), ic);
+        GtkWidget *lbl = action_label(top_btns[i].label);
+        gtk_box_append(GTK_BOX(col), action_icon(ic));
         gtk_box_append(GTK_BOX(col), lbl);
         gtk_button_set_child(GTK_BUTTON(btn), col);
 
@@ -651,14 +656,23 @@ static void build_window(GtkApplication *app) {
 
         gtk_box_append(GTK_BOX(row1), btn);
     }
-    gtk_box_append(GTK_BOX(row1_box), row1);
 
-    GtkWidget *expand_btn = gtk_button_new_from_icon_name("pan-end-symbolic");
+    GtkWidget *expand_btn = gtk_button_new();
     gtk_widget_add_css_class(expand_btn, "flat");
-    gtk_widget_add_css_class(expand_btn, "circular");
-    gtk_widget_set_valign(expand_btn, GTK_ALIGN_CENTER);
+    gtk_widget_add_css_class(expand_btn, "ctrl-action");
+    GtkWidget *expand_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    GtkWidget *expand_ic = gtk_image_new_from_icon_name("pan-down-symbolic");
+    gtk_image_set_pixel_size(GTK_IMAGE(expand_ic), 16);
+    GtkWidget *expand_lbl = action_label("More");
+    gtk_box_append(GTK_BOX(expand_col), action_icon(expand_ic));
+    gtk_box_append(GTK_BOX(expand_col), expand_lbl);
+    gtk_button_set_child(GTK_BUTTON(expand_btn), expand_col);
+    g_object_set_data(G_OBJECT(expand_btn), "icon", expand_ic);
+    g_object_set_data(G_OBJECT(expand_btn), "label", expand_lbl);
     g_ctrl->actions_expand_btn = expand_btn;
-    gtk_box_append(GTK_BOX(row1_box), expand_btn);
+    gtk_box_append(GTK_BOX(row1), expand_btn);
+    top_align(row1);
+    gtk_box_append(GTK_BOX(row1_box), row1);
 
     gtk_box_append(GTK_BOX(actions), row1_box);
 
@@ -669,8 +683,10 @@ static void build_window(GtkApplication *app) {
     gtk_revealer_set_transition_duration(GTK_REVEALER(reveal), 200);
     g_ctrl->actions_reveal = reveal;
 
-    GtkWidget *row2 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    gtk_widget_set_halign(row2, GTK_ALIGN_CENTER);
+    GtkWidget *row2 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    gtk_box_set_homogeneous(GTK_BOX(row2), true);
+    // full width plus homogeneous gives both rows the same fifth
+    gtk_widget_set_hexpand(row2, true);
     gtk_widget_set_margin_top(row2, 2);
 
     const struct { const char *icon; const char *label; const char *cmd; } bot_btns[] = {
