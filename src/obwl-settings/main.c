@@ -2309,6 +2309,7 @@ static GtkWidget *build_network_page(void) {
     gtk_widget_add_css_class(card, "settings-card");
     WifiPanel *wifi = wifi_panel_new();
     gtk_box_append(GTK_BOX(card), wifi_panel_get_widget(wifi));
+    wifi_panel_expand(wifi);  // a settings page has room for the full list
     gtk_box_append(GTK_BOX(page), card);
     return page;
 }
@@ -2330,6 +2331,7 @@ static GtkWidget *build_bluetooth_page(void) {
     gtk_widget_add_css_class(card, "settings-card");
     BluetoothPanel *bt = bluetooth_panel_new();
     gtk_box_append(GTK_BOX(card), bluetooth_panel_get_widget(bt));
+    bluetooth_panel_expand(bt);
     gtk_box_append(GTK_BOX(page), card);
     return page;
 }

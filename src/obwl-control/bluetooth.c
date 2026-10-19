@@ -484,12 +484,21 @@ void bluetooth_panel_collapse(BluetoothPanel *p) {
     }
 }
 
+void bluetooth_panel_expand(BluetoothPanel *p) {
+    if (p && p->reveal && !gtk_revealer_get_reveal_child(GTK_REVEALER(p->reveal)))
+        on_expand_clicked(NULL, p);
+}
+
 void bluetooth_panel_free(BluetoothPanel *p) {
     if (p->bus) {
         if (p->prop_sub)
             g_dbus_connection_signal_unsubscribe(p->bus, p->prop_sub);
+        if (p->obj_sub)
+            g_dbus_connection_signal_unsubscribe(p->bus, p->obj_sub);
+        set_scanning(p, false);
         g_object_unref(p->bus);
     }
+    if (p->refresh_id) g_source_remove(p->refresh_id);
     g_free(p->adapter_path);
     g_free(p);
 }

@@ -567,7 +567,14 @@ void wifi_panel_collapse(WifiPanel *p) {
     }
 }
 
+void wifi_panel_expand(WifiPanel *p) {
+    if (p && p->reveal && !gtk_revealer_get_reveal_child(GTK_REVEALER(p->reveal)))
+        on_toggle_expanded(NULL, p);
+}
+
 void wifi_panel_free(WifiPanel *p) {
+    g_clear_object(&p->pw_ap);
+    g_clear_object(&p->pw_old);
     if (p->device) {
         if (p->ap_added_id)   g_signal_handler_disconnect(p->device, p->ap_added_id);
         if (p->ap_removed_id) g_signal_handler_disconnect(p->device, p->ap_removed_id);
