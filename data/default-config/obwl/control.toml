@@ -2,6 +2,10 @@
 # the settings app writes here and calls org.obwl.Control.Reload for live updates.
 # every section defaults to visible; set false to hide it.
 
+[nightlight]
+# warm tint percent from 5 to 40
+strength = 16
+
 [sections]
 wifi = true
 bluetooth = true

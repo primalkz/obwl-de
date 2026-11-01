@@ -2467,6 +2467,20 @@ static void displays_add_output(GtkWidget *page, const char *name,
     gtk_box_append(GTK_BOX(page), g);
 }
 
+// night light tints the whole output so it belongs here even when wlr-randr is missing
+static void on_nightlight_switch(GtkSwitch *sw, GParamSpec *p, gpointer data) {
+    (void)p; (void)data;
+    ipc_call("org.obwl.Control", "/org/obwl/Control", "org.obwl.Control",
+        "SetNightLight", g_variant_new("(b)", gtk_switch_get_active(sw)));
+}
+
+static void on_nightlight_strength(GtkRange *r, gpointer data) {
+    (void)data;
+    write_toml_int(config_path("control.toml"), "nightlight", "strength",
+        (int)gtk_range_get_value(r));
+    ipc_call("org.obwl.Control", "/org/obwl/Control", "org.obwl.Control", "Reload", NULL);
+}
+
 static GtkWidget *build_displays_page(void) {
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_margin_start(page, 24);
@@ -2479,6 +2493,31 @@ static GtkWidget *build_displays_page(void) {
     gtk_widget_set_halign(title, GTK_ALIGN_START);
     gtk_widget_set_margin_bottom(title, 16);
     gtk_box_append(GTK_BOX(page), title);
+
+    gtk_box_append(GTK_BOX(page), section_header("Night Light"));
+    GtkWidget *nl_group = make_group();
+    GVariant *nl_state = ipc_call_sync("org.obwl.Control", "/org/obwl/Control",
+        "org.obwl.Control", "GetNightLight", NULL, NULL);
+    gboolean nl_on = false;
+    if (nl_state) {
+        g_variant_get(nl_state, "(b)", &nl_on);
+        g_variant_unref(nl_state);
+    }
+    GtkWidget *nl_sw = gtk_switch_new();
+    gtk_switch_set_active(GTK_SWITCH(nl_sw), nl_on);
+    g_signal_connect(nl_sw, "notify::active", G_CALLBACK(on_nightlight_switch), NULL);
+    group_add(nl_group, srow("Enabled", "Warm tint across the screen", nl_sw, 16));
+    toml_table_t *ccfg = config_load(config_path("control.toml"));
+    int strength = (int)config_int(config_table(ccfg, "nightlight"), "strength", 16);
+    config_free(ccfg);
+    GtkWidget *nl_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 5, 40, 1);
+    gtk_range_set_value(GTK_RANGE(nl_scale), CLAMP(strength, 5, 40));
+    gtk_scale_set_draw_value(GTK_SCALE(nl_scale), true);
+    gtk_widget_set_size_request(nl_scale, 180, -1);
+    gtk_widget_set_valign(nl_scale, GTK_ALIGN_CENTER);
+    g_signal_connect(nl_scale, "value-changed", G_CALLBACK(on_nightlight_strength), NULL);
+    group_add(nl_group, srow("Intensity", "Tint strength when enabled", nl_scale, 16));
+    gtk_box_append(GTK_BOX(page), nl_group);
 
     char *out = NULL;
     int status = 0;

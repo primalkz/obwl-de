@@ -248,8 +248,23 @@ static void handle_method(GDBusConnection *conn, const char *sender,
         const char *name = NULL;
         g_variant_get(params, "(&s)", &name);
         if (name) g_object_set(gtk_settings_get_default(), "gtk-cursor-theme-name", name, NULL);
+    } else if (strcmp(method, "SetNightLight") == 0) {
+        gboolean on = false;
+        g_variant_get(params, "(b)", &on);
+        nightlight_apply(on);
+        if (g_ctrl->nightlight_sw) {
+            g_signal_handlers_block_by_func(g_ctrl->nightlight_sw, on_nightlight_toggled, NULL);
+            gtk_switch_set_active(GTK_SWITCH(g_ctrl->nightlight_sw), on);
+            g_signal_handlers_unblock_by_func(g_ctrl->nightlight_sw, on_nightlight_toggled, NULL);
+        }
+    } else if (strcmp(method, "GetNightLight") == 0) {
+        g_dbus_method_invocation_return_value(inv,
+            g_variant_new("(b)", g_ctrl->nightlight != NULL));
+        return;
     } else if (strcmp(method, "Reload") == 0) {
         apply_section_visibility();
+        if (g_ctrl->nightlight)
+            gtk_widget_set_opacity(GTK_WIDGET(g_ctrl->nightlight), nightlight_opacity());
     } else {
         g_dbus_method_invocation_return_error(inv,
             G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD,
@@ -265,6 +280,9 @@ static const char iface_xml[] =
     "<node>"
     "  <interface name='org.obwl.Control'>"
     "    <method name='Toggle'/>"
+    "    <method name='SetNightLight'><arg type='b' direction='in'/></method>"
+    "    <method name='GetNightLight'><arg type='b' direction='out'/></method>"
+    "    <method name='ToggleAt'><arg type='s' direction='in'/><arg type='i' direction='in'/></method>"
     "    <method name='Show'/>"
     "    <method name='Hide'/>"
     "    <method name='SetTheme'><arg type='s' direction='in'/></method>"
@@ -550,14 +568,11 @@ static void build_window(GtkApplication *app) {
     gtk_widget_set_halign(nl_title, GTK_ALIGN_START);
     gtk_widget_add_css_class(nl_title, "heading");
     gtk_box_append(GTK_BOX(nl_label_col), nl_title);
-    GtkWidget *nl_sub = gtk_label_new("Warm color temperature (needs wlsunset)");
-    gtk_widget_set_halign(nl_sub, GTK_ALIGN_START);
-    gtk_widget_add_css_class(nl_sub, "caption");
-    gtk_widget_add_css_class(nl_sub, "dim-label");
-    gtk_box_append(GTK_BOX(nl_label_col), nl_sub);
+    gtk_widget_set_valign(nl_label_col, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(nl_row), nl_label_col);
     GtkWidget *nl_sw = gtk_switch_new();
     gtk_widget_set_valign(nl_sw, GTK_ALIGN_CENTER);
+    g_ctrl->nightlight_sw = nl_sw;
     g_signal_connect(nl_sw, "state-set", G_CALLBACK(on_nightlight_toggled), NULL);
     gtk_box_append(GTK_BOX(nl_row), nl_sw);
     gtk_box_append(GTK_BOX(vbox), nl_row);
