@@ -3,6 +3,7 @@
 #include <gio/gio.h>
 #include <gio/gdesktopappinfo.h>
 #include <glib-unix.h>
+#include <malloc.h>
 
 #include "apps.h"
 #include "../common/log.h"
@@ -292,6 +293,16 @@ static void populate_grid(const char *query) {
     }
 
     g_list_free(results);
+}
+
+// a fresh install has to show up without a session restart
+static void on_apps_changed(GAppInfoMonitor *m, gpointer data) {
+    (void)m; (void)data;
+    if (!g_state || !g_state->all_apps) return;  // not built yet so the first open scans
+    apps_list_free(g_state->all_apps);
+    g_state->all_apps = apps_scan();
+    if (g_state->visible)
+        populate_results(gtk_editable_get_text(GTK_EDITABLE(g_state->search_entry)));
 }
 
 static void populate_results(const char *query) {
@@ -661,8 +672,16 @@ static void build_launcher_window(GtkApplication *app) {
 }
 
 
+// the window and app list cost nothing until the first open
+static void ensure_launcher(void) {
+    if (g_state->win) return;
+    build_launcher_window(g_state->app);
+    g_state->all_apps = apps_scan();
+}
+
 static void show_launcher(void) {
     if (g_state->visible) return;
+    ensure_launcher();
     g_state->visible = true;
     gtk_widget_set_visible(GTK_WIDGET(g_state->win), true);
     gtk_window_present(g_state->win);
@@ -675,6 +694,7 @@ static void hide_launcher(void) {
     g_state->visible = false;
     gtk_widget_set_visible(GTK_WIDGET(g_state->win), false);
     gtk_editable_set_text(GTK_EDITABLE(g_state->search_entry), "");
+    malloc_trim(0);  // give the app grid's arena back after a big search
 }
 
 static void handle_method(GDBusConnection *conn, const char *sender,
@@ -742,10 +762,8 @@ static void app_activate(GtkApplication *app, gpointer data) {
 
     g_state = g_new0(LauncherState, 1);
     g_state->app = app;
-
-    build_launcher_window(app);
-
-    g_state->all_apps = apps_scan();
+    g_signal_connect(g_app_info_monitor_get(), "changed",
+        G_CALLBACK(on_apps_changed), NULL);
 
     GDBusConnection *conn = g_application_get_dbus_connection(G_APPLICATION(app));
     GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(iface_xml, NULL);
