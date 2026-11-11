@@ -18,7 +18,12 @@ typedef struct {
     GdkMonitor *monitor;
     GtkWindow  *win;
     GtkWidget  *picture;
+    GtkWidget  *overlay;
+    bool        interactive;  // primary output also hosts the desktop icons
 } WallpaperOutput;
+
+// lives in obwl-desktop built into this binary so icons share the picture surface
+void obwl_desktop_start(GtkApplication *app, GtkWindow *host, GtkWidget *overlay);
 
 static GList  *g_outputs    = NULL;
 static char    g_image_path[1024] = "";
@@ -39,10 +44,28 @@ static void update_wallpaper_on_output(WallpaperOutput *out) {
         return;
     }
 
-    GFile *file = g_file_new_for_path(g_image_path);
-    gtk_picture_set_file(GTK_PICTURE(out->picture), file);
+    // decode at output size since a 5k jpeg is ~59 MB as a full texture
+    // shortcut: integer monitor scale until fractional outputs need the exact surface scale
+    GdkRectangle geo;
+    gdk_monitor_get_geometry(out->monitor, &geo);
+    int scale = MAX(gdk_monitor_get_scale_factor(out->monitor), 1);
+    int w = MAX(geo.width * scale, 1);
+
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(g_image_path, w, -1, TRUE, NULL);
+    if (pb) {
+        GdkTexture *tex = gdk_texture_new_for_pixbuf(pb);
+        gtk_picture_set_paintable(GTK_PICTURE(out->picture), GDK_PAINTABLE(tex));
+        g_object_unref(tex);
+        g_object_unref(pb);
+    }
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    if (!pb) {
+        GFile *file = g_file_new_for_path(g_image_path);
+        gtk_picture_set_file(GTK_PICTURE(out->picture), file);
+        g_object_unref(file);
+    }
     gtk_picture_set_content_fit(GTK_PICTURE(out->picture), mode_to_fit(g_mode));
-    g_object_unref(file);
 }
 
 static void update_all(void) {
@@ -54,9 +77,10 @@ static void update_all(void) {
 
 static void on_wallpaper_realize(GtkWidget *widget, gpointer data);  // forward decl
 
-static WallpaperOutput *output_new(GdkMonitor *monitor) {
+static WallpaperOutput *output_new(GdkMonitor *monitor, bool primary) {
     WallpaperOutput *out = g_new0(WallpaperOutput, 1);
     out->monitor = monitor;
+    out->interactive = primary;
 
     out->win = GTK_WINDOW(gtk_window_new());
     gtk_window_set_decorated(out->win, false);
@@ -66,7 +90,8 @@ static WallpaperOutput *output_new(GdkMonitor *monitor) {
     gtk_layer_set_namespace(out->win, "obwl-wallpaper");
     gtk_layer_set_monitor(out->win, monitor);
     gtk_layer_set_exclusive_zone(out->win, -1);
-    gtk_layer_set_keyboard_mode(out->win, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+    gtk_layer_set_keyboard_mode(out->win,
+        primary ? GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND : GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
     gtk_layer_set_anchor(out->win, GTK_LAYER_SHELL_EDGE_TOP,    true);
     gtk_layer_set_anchor(out->win, GTK_LAYER_SHELL_EDGE_BOTTOM, true);
     gtk_layer_set_anchor(out->win, GTK_LAYER_SHELL_EDGE_LEFT,   true);
@@ -75,7 +100,9 @@ static WallpaperOutput *output_new(GdkMonitor *monitor) {
     out->picture = gtk_picture_new();
     gtk_picture_set_can_shrink(GTK_PICTURE(out->picture), true);
     gtk_widget_add_css_class(out->picture, "wallpaper");
-    gtk_window_set_child(out->win, out->picture);
+    out->overlay = gtk_overlay_new();
+    gtk_overlay_set_child(GTK_OVERLAY(out->overlay), out->picture);
+    gtk_window_set_child(out->win, out->overlay);
 
     GtkCssProvider *css = gtk_css_provider_new();
     gtk_css_provider_load_from_string(css,
@@ -89,7 +116,7 @@ static WallpaperOutput *output_new(GdkMonitor *monitor) {
     );
     g_object_unref(css);
 
-    g_signal_connect(out->win, "realize", G_CALLBACK(on_wallpaper_realize), NULL);
+    g_signal_connect(out->win, "realize", G_CALLBACK(on_wallpaper_realize), out);
 
     gtk_window_present(out->win);
     update_wallpaper_on_output(out);
@@ -106,7 +133,8 @@ static void output_destroy(WallpaperOutput *out) {
 }
 
 static void on_wallpaper_realize(GtkWidget *widget, gpointer data) {
-    (void)data;
+    WallpaperOutput *out = data;
+    if (out && out->interactive) return;  // desktop icons need pointer input
     GdkSurface *surf = gtk_native_get_surface(GTK_NATIVE(widget));
     if (!surf) return;
     // empty input region so right clicks reach the labwc root menu
@@ -146,7 +174,7 @@ static void on_monitors_changed(GListModel *monitors,
 
     for (guint i = pos; i < pos + added; i++) {
         GdkMonitor *mon = GDK_MONITOR(g_list_model_get_item(monitors, i));
-        WallpaperOutput *out = output_new(mon);
+        WallpaperOutput *out = output_new(mon, false);
         g_outputs = g_list_append(g_outputs, out);
         g_object_unref(mon);
     }
@@ -246,9 +274,13 @@ static void app_activate(GtkApplication *app, gpointer data) {
     guint n = g_list_model_get_n_items(monitors);
     for (guint i = 0; i < n; i++) {
         GdkMonitor *mon = GDK_MONITOR(g_list_model_get_item(monitors, i));
-        WallpaperOutput *out = output_new(mon);
+        WallpaperOutput *out = output_new(mon, i == 0);
         g_outputs = g_list_append(g_outputs, out);
         g_object_unref(mon);
+    }
+    if (g_outputs) {
+        WallpaperOutput *first = g_outputs->data;
+        obwl_desktop_start(app, first->win, first->overlay);
     }
 
     g_signal_connect(monitors, "items-changed", G_CALLBACK(on_monitors_changed), NULL);

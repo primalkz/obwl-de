@@ -5,10 +5,12 @@
 #include <glib-unix.h>
 #include <math.h>
 #include <string.h>
+#include "../common/style.h"
 #include "../common/config.h"
+#include "../common/log.h"
 #include "desktop-menu.h"
 
-// obwl-desktop: desktop icons on the BOTTOM layer above the wallpaper
+// desktop icons drawn over the wallpaper in one window
 
 #define ICON_SIZE     52
 #define CELL_WIDTH   100
@@ -414,37 +416,30 @@ static void on_name_acquired(GDBusConnection *conn, const char *name, gpointer d
     g_dbus_node_info_unref(node);
 }
 
-static void app_activate(GtkApplication *app, gpointer data) {
-    (void)data;
-    if (g_desk)
-        return;
+// plug a usb drive and gvfs mounts it like cinnamon does
+static void on_mounted(GObject *src, GAsyncResult *res, gpointer data) {
+    GVolume *vol = G_VOLUME(src);
+    if (!g_volume_mount_finish(vol, res, NULL)) return;
+    char *name = g_volume_get_name(vol);
+    char *msg = g_strdup_printf("%s is ready in Files", name);
+    const char *argv[] = {"notify-send", "-i", "drive-removable-media-symbolic", "Drive connected", msg, NULL};
+    g_spawn_async(NULL, (char **)argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
+    g_free(msg);
+    g_free(name);
+}
+
+static void on_volume_added(GVolumeMonitor *mon, GVolume *vol, gpointer data) {
+    if (g_volume_can_mount(vol) && g_volume_should_automount(vol))
+        g_volume_mount(vol, G_MOUNT_MOUNT_NONE, NULL, NULL, on_mounted, NULL);
+}
+
+static void desktop_build(GtkApplication *app, GtkWindow *win) {
     g_desk = g_new0(DesktopState, 1);
     g_desk->app = app;
+    g_desk->win = win;
     g_desk->dir = g_build_filename(g_get_home_dir(), "Desktop", NULL);
 
     g_mkdir_with_parents(g_desk->dir, 0755);
-
-    g_desk->win = GTK_WINDOW(gtk_application_window_new(app));
-    gtk_window_set_decorated(g_desk->win, false);
-    gtk_widget_add_css_class(GTK_WIDGET(g_desk->win), "obwl-desktop");
-
-    gtk_layer_init_for_window(g_desk->win);
-    gtk_layer_set_layer(g_desk->win, GTK_LAYER_SHELL_LAYER_BOTTOM);
-    gtk_layer_set_namespace(g_desk->win, "obwl-desktop");
-    gtk_layer_set_exclusive_zone(g_desk->win, -1);
-    gtk_layer_set_keyboard_mode(g_desk->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
-    gtk_layer_set_anchor(g_desk->win, GTK_LAYER_SHELL_EDGE_TOP,    true);
-    gtk_layer_set_anchor(g_desk->win, GTK_LAYER_SHELL_EDGE_BOTTOM, true);
-    gtk_layer_set_anchor(g_desk->win, GTK_LAYER_SHELL_EDGE_LEFT,   true);
-    gtk_layer_set_anchor(g_desk->win, GTK_LAYER_SHELL_EDGE_RIGHT,  true);
-
-    // pin to the primary monitor so icons don't land on a random screen
-    GListModel *monitors = gdk_display_get_monitors(gdk_display_get_default());
-    GdkMonitor *primary = g_list_model_get_item(monitors, 0);
-    if (primary) {
-        gtk_layer_set_monitor(g_desk->win, primary);
-        g_object_unref(primary);
-    }
 
     // retained so desktop_reload can update it in place
     g_desk->css = gtk_css_provider_new();
@@ -452,7 +447,7 @@ static void app_activate(GtkApplication *app, gpointer data) {
     gtk_css_provider_load_from_string(g_desk->css, css_str);
     g_free(css_str);
     gtk_style_context_add_provider_for_display(
-        gtk_widget_get_display(GTK_WIDGET(g_desk->win)),
+        gtk_widget_get_display(GTK_WIDGET(win)),
         GTK_STYLE_PROVIDER(g_desk->css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 
     GtkWidget *scroll = gtk_scrolled_window_new();
@@ -500,9 +495,7 @@ static void app_activate(GtkApplication *app, gpointer data) {
 
     GtkEventController *kp = gtk_event_controller_key_new();
     g_signal_connect(kp, "key-pressed", G_CALLBACK(on_key_pressed), NULL);
-    gtk_widget_add_controller(GTK_WIDGET(g_desk->win), kp);
-
-    gtk_window_set_child(g_desk->win, root);
+    gtk_widget_add_controller(GTK_WIDGET(win), kp);
 
     GFile *dir_file = g_file_new_for_path(g_desk->dir);
     g_desk->monitor = g_file_monitor_directory(dir_file,
@@ -514,14 +507,58 @@ static void app_activate(GtkApplication *app, gpointer data) {
 
     desktop_menu_init(g_desk);
 
-    /* NON_UNIQUE skips bus registration so own the name here for Reload.
-     * REPLACE lets a nested dev session take it from the outer one */
+    // NON_UNIQUE skips bus registration so own the name here for Reload
     g_bus_own_name(G_BUS_TYPE_SESSION, "org.obwl.Desktop",
         G_BUS_NAME_OWNER_FLAGS_REPLACE | G_BUS_NAME_OWNER_FLAGS_ALLOW_REPLACEMENT,
         NULL, on_name_acquired, NULL, NULL, NULL);
 
     populate_desktop();
-    gtk_window_present(g_desk->win);
+    // never unref since the monitor must outlive setup
+    g_signal_connect(g_volume_monitor_get(), "volume-added", G_CALLBACK(on_volume_added), NULL);
+}
+
+// icons go into the wallpaper overlay so each output keeps one surface
+void obwl_desktop_start(GtkApplication *app, GtkWindow *host, GtkWidget *overlay) {
+    if (g_desk) return;
+    desktop_build(app, host);
+    gtk_widget_set_halign(g_desk->root, GTK_ALIGN_FILL);
+    gtk_widget_set_valign(g_desk->root, GTK_ALIGN_FILL);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), g_desk->root);
+    log_info("desktop icons hosted in wallpaper");
+}
+
+#ifndef OBWL_WALLPAPER_HOST
+static void app_activate(GtkApplication *app, gpointer data) {
+    (void)data;
+    if (g_desk)
+        return;
+
+    GtkWindow *win = GTK_WINDOW(gtk_application_window_new(app));
+    gtk_window_set_decorated(win, false);
+    gtk_widget_add_css_class(GTK_WIDGET(win), "obwl-desktop");
+
+    gtk_layer_init_for_window(win);
+    gtk_layer_set_layer(win, GTK_LAYER_SHELL_LAYER_BOTTOM);
+    gtk_layer_set_namespace(win, "obwl-desktop");
+    gtk_layer_set_exclusive_zone(win, -1);
+    gtk_layer_set_keyboard_mode(win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
+    gtk_layer_set_anchor(win, GTK_LAYER_SHELL_EDGE_TOP,    true);
+    gtk_layer_set_anchor(win, GTK_LAYER_SHELL_EDGE_BOTTOM, true);
+    gtk_layer_set_anchor(win, GTK_LAYER_SHELL_EDGE_LEFT,   true);
+    gtk_layer_set_anchor(win, GTK_LAYER_SHELL_EDGE_RIGHT,  true);
+
+    // pin to the primary monitor so icons don't land on a random screen
+    GListModel *monitors = gdk_display_get_monitors(gdk_display_get_default());
+    GdkMonitor *primary = g_list_model_get_item(monitors, 0);
+    if (primary) {
+        gtk_layer_set_monitor(win, primary);
+        g_object_unref(primary);
+    }
+
+    obwl_follow_color_scheme();
+    desktop_build(app, win);
+    gtk_window_set_child(win, g_desk->root);
+    gtk_window_present(win);
     g_application_hold(G_APPLICATION(app));
 }
 
@@ -531,8 +568,7 @@ static gboolean on_sigterm(gpointer app) {
 }
 
 int main(int argc, char *argv[]) {
-    /* NON_UNIQUE because a nested session shares the bus with the outer
-     * compositor and a registered singleton would just hand off and exit */
+    // NON_UNIQUE so a nested session does not hand off to the outer desktop
     GtkApplication *app = gtk_application_new("org.obwl.Desktop",
         G_APPLICATION_NON_UNIQUE);
     g_signal_connect(app, "activate", G_CALLBACK(app_activate), NULL);
@@ -552,3 +588,4 @@ int main(int argc, char *argv[]) {
     g_object_unref(app);
     return status;
 }
+#endif
