@@ -14,6 +14,9 @@
 set -e
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$REPO/build"
+# patched labwc from packaging/build-labwc.sh when present
+LABWC="$BUILD/labwc"
+[ -x "$LABWC" ] || LABWC=labwc
 LOG="$REPO/dev-session.log"
 
 # kill any leftover obwl processes from a previous session
@@ -110,8 +113,9 @@ if [ "$TTY_MODE" = "1" ]; then
         GSK_RENDERER=gl \
         GDK_BACKEND=wayland \
         XDG_CURRENT_DESKTOP="obwl:wlroots" \
+    XDG_DATA_DIRS="$REPO/data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" \
         XDG_SESSION_TYPE=wayland \
-        labwc \
+        "$LABWC" \
             -C ~/.config/labwc \
             -S "$SESSION" \
             -d 2>&1 | tee "$LOG"
@@ -135,8 +139,9 @@ exec env \
     GSK_RENDERER=gl \
     GDK_BACKEND=wayland \
     XDG_CURRENT_DESKTOP="obwl:wlroots" \
+    XDG_DATA_DIRS="$REPO/data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" \
     XDG_SESSION_TYPE=wayland \
-    labwc \
+    "$LABWC" \
         -C ~/.config/labwc \
         -S "$SESSION" \
         -d >"$LOG" 2>&1

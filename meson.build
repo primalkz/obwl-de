@@ -112,14 +112,11 @@ install_data(
   'data/default-config/fontconfig/99-obwl-rendering.conf',
   install_dir: get_option('datadir') / 'obwl/default-config/fontconfig',
 )
-install_data(
-  'data/themes/obwl-dark/openbox-3/themerc',
-  install_dir: get_option('datadir') / 'themes/obwl-dark/openbox-3',
-)
-install_data(
-  'data/themes/obwl-light/openbox-3/themerc',
-  install_dir: get_option('datadir') / 'themes/obwl-light/openbox-3',
-)
+install_subdir('data/themes', install_dir: get_option('datadir'))
+install_subdir('data/icons', install_dir: get_option('datadir'))
+install_data('scripts/obwl-snip', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
+install_data('data/applications/obwl-settings.desktop',
+  install_dir: get_option('datadir') / 'applications')
 install_data(
   'data/dbus/org.obwl.Panel.service',
   'data/dbus/org.obwl.Launcher.service',

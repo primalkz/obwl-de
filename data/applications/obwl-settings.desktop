@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=System Settings
+Comment=Panels, appearance, input and power
+Exec=obwl-settings
+Icon=preferences-system
+Categories=Settings;DesktopSettings;GTK;
+StartupNotify=true

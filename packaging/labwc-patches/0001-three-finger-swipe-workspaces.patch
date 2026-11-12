@@ -1,0 +1,69 @@
+diff --git a/src/input/gestures.c b/src/input/gestures.c
+index b40da82..a03d8b4 100644
+--- a/src/input/gestures.c
++++ b/src/input/gestures.c
+@@ -1,10 +1,18 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ #include "input/gestures.h"
++#include <math.h>
+ #include <wlr/types/wlr_cursor.h>
+ #include <wlr/types/wlr_pointer_gestures_v1.h>
+ #include "common/macros.h"
+ #include "labwc.h"
+ #include "idle.h"
++#include "workspaces.h"
++
++/* obwl: three finger horizontal swipe switches workspace, other swipes reach clients */
++#define WS_SWIPE_FINGERS 3
++#define WS_SWIPE_DISTANCE 120
++static bool ws_swipe;
++static double ws_dx, ws_dy;
+ 
+ static void
+ handle_pinch_begin(struct wl_listener *listener, void *data)
+@@ -55,6 +63,11 @@ handle_swipe_begin(struct wl_listener *listener, void *data)
+ 	idle_manager_notify_activity(seat->seat);
+ 	cursor_set_visible(seat, /* visible */ true);
+ 
++	ws_swipe = event->fingers == WS_SWIPE_FINGERS;
++	ws_dx = ws_dy = 0;
++	if (ws_swipe) {
++		return;
++	}
+ 	wlr_pointer_gestures_v1_send_swipe_begin(seat->pointer_gestures,
+ 		seat->seat, event->time_msec, event->fingers);
+ }
+@@ -68,6 +81,11 @@ handle_swipe_update(struct wl_listener *listener, void *data)
+ 	idle_manager_notify_activity(seat->seat);
+ 	cursor_set_visible(seat, /* visible */ true);
+ 
++	if (ws_swipe) {
++		ws_dx += event->dx;
++		ws_dy += event->dy;
++		return;
++	}
+ 	wlr_pointer_gestures_v1_send_swipe_update(seat->pointer_gestures,
+ 		seat->seat, event->time_msec, event->dx, event->dy);
+ }
+@@ -81,6 +99,21 @@ handle_swipe_end(struct wl_listener *listener, void *data)
+ 	idle_manager_notify_activity(seat->seat);
+ 	cursor_set_visible(seat, /* visible */ true);
+ 
++	if (ws_swipe) {
++		ws_swipe = false;
++		if (event->cancelled || fabs(ws_dx) < WS_SWIPE_DISTANCE
++				|| fabs(ws_dx) < fabs(ws_dy)) {
++			return;
++		}
++		/* content follows the fingers like gnome and macos */
++		struct workspace *target = workspaces_find(
++			seat->server->workspaces.current,
++			ws_dx < 0 ? "right" : "left", /*wrap*/ false);
++		if (target && target != seat->server->workspaces.current) {
++			workspaces_switch_to(target, /*update_focus*/ true);
++		}
++		return;
++	}
+ 	wlr_pointer_gestures_v1_send_swipe_end(seat->pointer_gestures,
+ 		seat->seat, event->time_msec, event->cancelled);
+ }
