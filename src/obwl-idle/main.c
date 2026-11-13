@@ -453,8 +453,12 @@ static void app_activate(GtkApplication *app, gpointer data) {
         s->timeout_dpms / 1000, s->timeout_suspend / 1000);
 }
 
+#ifdef OBWL_SHELL
+// obwl-shell hosts the idle watcher and its dim overlay
+void obwl_idle_start(GtkApplication *app) { app_activate(app, NULL); }
+#else
 static gboolean on_sigterm(gpointer app) {
-    g_application_quit(G_APPLICATION(app));
+    idle_stop(app);
     return G_SOURCE_REMOVE;
 }
 
@@ -472,3 +476,4 @@ int main(int argc, char *argv[]) {
     g_object_unref(appl);
     return status;
 }
+#endif

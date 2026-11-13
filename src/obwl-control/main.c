@@ -785,6 +785,10 @@ static void app_activate(GtkApplication *app, gpointer data) {
     log_info("obwl-control ready");
 }
 
+#ifdef OBWL_SHELL
+// hosted by obwl-shell
+void obwl_control_start(GtkApplication *app) { app_activate(app, NULL); }
+#else
 static gboolean on_sigterm(gpointer app) {
     g_application_quit(G_APPLICATION(app));
     return G_SOURCE_REMOVE;
@@ -816,3 +820,4 @@ int main(int argc, char *argv[]) {
     g_object_unref(app);
     return status;
 }
+#endif

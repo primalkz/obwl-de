@@ -94,7 +94,7 @@ static void send_show(const char *icon, double value, bool muted) {
     g_object_unref(bus);
 }
 
-static void handle_volume(const char *arg) {
+G_GNUC_UNUSED static void handle_volume(const char *arg) {
     char cmd[128];
     if (strcmp(arg, "mute") == 0 || strcmp(arg, "mic-mute") == 0) {
         const char *target = strcmp(arg, "mute") == 0
@@ -150,7 +150,7 @@ static void handle_volume(const char *arg) {
     send_show(icon, vol, muted);
 }
 
-static void handle_brightness(const char *arg) {
+G_GNUC_UNUSED static void handle_brightness(const char *arg) {
     bool is_up = (arg[0] == '+');
     int step = abs(atoi(arg));
     if (step == 0) step = 5;
@@ -278,6 +278,10 @@ static void app_activate(GtkApplication *app, gpointer data) {
     g_application_hold(G_APPLICATION(app));
 }
 
+#ifdef OBWL_SHELL
+// hosted by obwl-shell
+void obwl_osd_start(GtkApplication *app) { app_activate(app, NULL); }
+#else
 static gboolean on_sigterm(gpointer app) {
     g_application_quit(G_APPLICATION(app));
     return G_SOURCE_REMOVE;
@@ -315,3 +319,4 @@ int main(int argc, char *argv[]) {
     g_object_unref(app);
     return status;
 }
+#endif

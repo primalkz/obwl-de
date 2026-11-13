@@ -80,6 +80,7 @@ $BUILD/src/obwl-control:\
 $BUILD/src/obwl-switcher:\
 $BUILD/src/obwl-cal:\
 $BUILD/src/obwl-desktop:\
+$BUILD/src/obwl-shell:\
 $BUILD:\
 $BUILD/src/obwl-init-config:\
 $BUILD/src/obwl-session-children:\

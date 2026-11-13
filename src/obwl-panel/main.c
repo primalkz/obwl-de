@@ -104,6 +104,10 @@ static void app_activate(GtkApplication *app, gpointer data) {
     g_application_hold(G_APPLICATION(app));
 }
 
+#ifdef OBWL_SHELL
+// obwl-shell hosts the bar next to the popups
+void obwl_panel_start(GtkApplication *app) { app_activate(app, NULL); }
+#else
 static gboolean on_sigterm(gpointer app) {
     g_application_quit(G_APPLICATION(app));
     return G_SOURCE_REMOVE;
@@ -129,3 +133,4 @@ int main(int argc, char *argv[]) {
     g_object_unref(app);
     return status;
 }
+#endif

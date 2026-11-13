@@ -779,7 +779,7 @@ static void app_activate(GtkApplication *app, gpointer data) {
 }
 
 // dbus toggle helper
-static int send_dbus_toggle(const char *method) {
+G_GNUC_UNUSED static int send_dbus_toggle(const char *method) {
     GError *err = NULL;
     GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &err);
     if (!bus) {
@@ -796,6 +796,10 @@ static int send_dbus_toggle(const char *method) {
     return 0;
 }
 
+#ifdef OBWL_SHELL
+// hosted by obwl-shell
+void obwl_launcher_start(GtkApplication *app) { app_activate(app, NULL); }
+#else
 static gboolean on_sigterm(gpointer app) {
     g_application_quit(G_APPLICATION(app));
     return G_SOURCE_REMOVE;
@@ -822,3 +826,4 @@ int main(int argc, char *argv[]) {
     g_object_unref(app);
     return status;
 }
+#endif

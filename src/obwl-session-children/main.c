@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <dirent.h>
+#include <sys/prctl.h>
 
 #include "../common/log.h"
 #include "supervise.h"
@@ -109,57 +110,25 @@ int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
     obwl_log_init("session-children", LOG_INFO);
+    // labwc is our parent so go down with it instead of respawning into nothing
+    prctl(PR_SET_PDEATHSIG, SIGTERM);
 
     static const ChildSpec children[] = {
+        {
+            // restores the display scale and mode saved by settings
+            .name    = "kanshi",
+            .argv    = {"kanshi", NULL},
+            .respawn = true,
+        },
         {
             .name    = "wallpaper",
             .argv    = {"obwl-wallpaper", NULL},
             .respawn = true,
         },
         {
-            .name    = "panel",
-            .argv    = {"obwl-panel", NULL},
-            .respawn = true,
-        },
-        {
-            // singleton, panel buttons talk to it over DBus
-            .name    = "launcher",
-            .argv    = {"obwl-launcher", NULL},
-            .respawn = true,
-        },
-        {
-            .name    = "control",
-            .argv    = {"obwl-control", NULL},
-            .respawn = true,
-        },
-        {
-            .name    = "switcher",
-            .argv    = {"obwl-switcher", NULL},
-            .respawn = true,
-        },
-        {
-            .name    = "cal",
-            .argv    = {"obwl-cal", NULL},
-            .respawn = true,
-        },
-        {
-            .name    = "desktop",
-            .argv    = {"obwl-desktop", NULL},
-            .respawn = true,
-        },
-        {
-            .name    = "notify",
-            .argv    = {"obwl-notify", NULL},
-            .respawn = true,
-        },
-        {
-            .name    = "osd",
-            .argv    = {"obwl-osd", NULL},
-            .respawn = true,
-        },
-        {
-            .name    = "idle",
-            .argv    = {"obwl-idle", NULL},
+            // bar popups launcher and idle watcher share one gtk process
+            .name    = "shell",
+            .argv    = {"obwl-shell", NULL},
             .respawn = true,
         },
         {

@@ -77,6 +77,7 @@ if dep_layer_shell.found()
   subdir('src/obwl-switcher')
   subdir('src/obwl-cal')
   subdir('src/obwl-desktop')
+  subdir('src/obwl-shell')
 
   # vendored labwc-menu-generator, used as a labwc pipemenu so the root
   # menu gets an always-fresh Applications submenu with zero daemons
