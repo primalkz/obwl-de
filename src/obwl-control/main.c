@@ -18,12 +18,13 @@
  * toggled over DBus. sections are wifi, bluetooth, audio and media */
 
 static const char CONTROL_CSS[] =
-    "window.obwl-control {"
+    "window.obwl-control { background: none; border: none; box-shadow: none; }"
+    ".ctrl-card {"
     "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
     "  border-radius: 16px;"
     "  border: 1px solid alpha(@theme_fg_color, 0.10);"
-    "  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.40),"
-    "              0 2px 6px rgba(0, 0, 0, 0.24),"
+    "  box-shadow: 0 8px 16px -4px rgba(0, 0, 0, 0.40),"
+    "              0 2px 4px rgba(0, 0, 0, 0.20),"
     "              inset 0 1px 0 alpha(@theme_fg_color, 0.06);"
     "}"
     ".ctrl-sep { margin: 6px 14px; }"
@@ -751,7 +752,7 @@ static void build_window(GtkApplication *app) {
 
     gtk_box_append(GTK_BOX(vbox), actions);
 
-    gtk_window_set_child(g_ctrl->win, vbox);
+    layer_popup_card(g_ctrl->win, vbox, "ctrl-card");
     g_signal_connect(g_ctrl->win, "notify::is-active",
         G_CALLBACK(on_focus_change), NULL);
 

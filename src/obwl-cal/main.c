@@ -9,12 +9,13 @@
 // obwl-cal: calendar overlay toggled over DBus, anchored below the panel
 
 static const char CAL_CSS[] =
-    "window.obwl-cal {"
+    "window.obwl-cal { background: none; border: none; box-shadow: none; }"
+    ".cal-card {"
     "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
     "  border-radius: 16px;"
     "  border: 1px solid alpha(@theme_fg_color, 0.12);"
-    "  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45),"
-    "              0 2px 8px rgba(0, 0, 0, 0.26),"
+    "  box-shadow: 0 8px 16px -4px rgba(0, 0, 0, 0.40),"
+    "              0 2px 4px rgba(0, 0, 0, 0.20),"
     "              inset 0 1px 0 alpha(@theme_fg_color, 0.06);"
     "}"
     ".cal-time {"
@@ -242,7 +243,7 @@ static void build_window(GtkApplication *app) {
     gtk_widget_set_halign(cal, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(vbox), cal);
 
-    gtk_window_set_child(g_cal->win, vbox);
+    layer_popup_card(g_cal->win, vbox, "cal-card");
 
     GtkEventController *kp = gtk_event_controller_key_new();
     g_signal_connect(kp, "key-pressed", G_CALLBACK(on_key_pressed), NULL);

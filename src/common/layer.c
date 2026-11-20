@@ -87,12 +87,12 @@ void layer_popup_anchor(GtkWindow *win, const char *edge, int pos) {
     // 0 keeps us clear of the panels exclusive zone so no hardcoded offsets
     gtk_layer_set_exclusive_zone(win, 0);
     gtk_layer_set_anchor(win, edges[e], true);
-    gtk_layer_set_margin(win, edges[e], 8);
+    gtk_layer_set_margin(win, edges[e], 8 - POPUP_PAD);
 
     if (pos == -2) return;
     if (pos < 0) {
         gtk_layer_set_anchor(win, end, true);
-        gtk_layer_set_margin(win, end, 8);
+        gtk_layer_set_margin(win, end, 8 - POPUP_PAD);
         return;
     }
     int nat = 0, span = 0;
@@ -106,7 +106,31 @@ void layer_popup_anchor(GtkWindow *win, const char *edge, int pos) {
         g_object_unref(mon);
     }
     gtk_layer_set_anchor(win, side, true);
-    gtk_layer_set_margin(win, side, CLAMP(pos - nat / 2, 8, MAX(8, span - nat - 8)));
+    int lo = 8 - POPUP_PAD;
+    gtk_layer_set_margin(win, side, CLAMP(pos - nat / 2, lo, MAX(lo, span - nat - lo)));
+}
+
+static void on_card_layout(GdkSurface *s, int w, int h, gpointer data) {
+    cairo_rectangle_int_t r = {POPUP_PAD, POPUP_PAD, w - 2 * POPUP_PAD, h - 2 * POPUP_PAD};
+    cairo_region_t *region = cairo_region_create_rectangle(&r);
+    gdk_surface_set_input_region(s, region);
+    cairo_region_destroy(region);
+}
+
+static void on_card_realize(GtkWidget *win, gpointer data) {
+    g_signal_connect(gtk_native_get_surface(GTK_NATIVE(win)), "layout", G_CALLBACK(on_card_layout), NULL);
+}
+
+void layer_popup_card(GtkWindow *win, GtkWidget *child, const char *css_class) {
+    GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_add_css_class(card, css_class);
+    gtk_widget_set_margin_start(card, POPUP_PAD);
+    gtk_widget_set_margin_end(card, POPUP_PAD);
+    gtk_widget_set_margin_top(card, POPUP_PAD);
+    gtk_widget_set_margin_bottom(card, POPUP_PAD);
+    gtk_box_append(GTK_BOX(card), child);
+    gtk_window_set_child(win, card);
+    g_signal_connect(win, "realize", G_CALLBACK(on_card_realize), NULL);
 }
 
 GtkWindow *layer_overlay_new(GdkDisplay *display, double opacity) {

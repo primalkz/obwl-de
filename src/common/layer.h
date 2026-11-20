@@ -28,3 +28,8 @@ GtkWindow *layer_overlay_new(GdkDisplay *display, double opacity);
 // pin a popup to a panel edge read from panel.toml when NULL
 // pos is the center along the edge with -1 for the far end and -2 for the middle
 void layer_popup_anchor(GtkWindow *win, const char *edge, int pos);
+
+// room for the card shadow inside the layer surface
+#define POPUP_PAD 24
+
+void layer_popup_card(GtkWindow *win, GtkWidget *child, const char *css_class);
