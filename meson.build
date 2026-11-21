@@ -116,7 +116,7 @@ install_data(
 install_subdir('data/themes', install_dir: get_option('datadir'))
 install_subdir('data/icons', install_dir: get_option('datadir'))
 install_data('scripts/obwl-snip', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
-install_data('data/applications/obwl-settings.desktop',
+install_data('data/applications/org.obwl.Settings.desktop',
   install_dir: get_option('datadir') / 'applications')
 install_data(
   'data/dbus/org.obwl.Panel.service',

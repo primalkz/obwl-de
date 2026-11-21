@@ -2022,6 +2022,13 @@ static void on_layout_changed(GtkDropDown *dd, GParamSpec *p, gpointer d) {
         env_file_set("XKB_DEFAULT_LAYOUT", KB_LAYOUTS[sel].code);
 }
 
+static void on_kbd_backlight(GtkRange *r, gpointer data) {
+    (void)data;
+    char *cmd = g_strdup_printf("brightnessctl -d '*kbd_backlight*' set %.0f%%", gtk_range_get_value(r));
+    g_spawn_command_line_async(cmd, NULL);
+    g_free(cmd);
+}
+
 static GtkWidget *build_keyboard_page(void) {
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_margin_start(page, 24);
@@ -2071,6 +2078,25 @@ static GtkWidget *build_keyboard_page(void) {
         "Enable the numeric keypad when a keyboard is connected", nl_sw, 16));
 
     gtk_box_append(GTK_BOX(page), g2);
+
+    // -m prints name class cur pct max
+    char *kb = NULL;
+    g_spawn_command_line_sync("brightnessctl -m -d '*kbd_backlight*'", &kb, NULL, NULL, NULL);
+    char **f = g_strsplit(kb ? kb : "", ",", -1);
+    if (g_strv_length(f) >= 4) {
+        gtk_box_append(GTK_BOX(page), section_header("Backlight"));
+        GtkWidget *g4 = make_group();
+        GtkWidget *kb_scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 5);
+        gtk_range_set_value(GTK_RANGE(kb_scale), atoi(f[3]));
+        gtk_scale_set_draw_value(GTK_SCALE(kb_scale), true);
+        gtk_widget_set_size_request(kb_scale, 180, -1);
+        gtk_widget_set_valign(kb_scale, GTK_ALIGN_CENTER);
+        g_signal_connect(kb_scale, "value-changed", G_CALLBACK(on_kbd_backlight), NULL);
+        group_add(g4, srow("Keyboard Brightness", "Backlight level in percent", kb_scale, 16));
+        gtk_box_append(GTK_BOX(page), g4);
+    }
+    g_strfreev(f);
+    g_free(kb);
 
     gtk_box_append(GTK_BOX(page), section_header("Layout"));
     GtkWidget *g3 = make_group();
@@ -2779,6 +2805,65 @@ static GtkWidget *build_home_page(void) {
     return page;
 }
 
+static const struct { const char *label; const char *mimes[5]; } DEFAULT_APPS[] = {
+    {"Web Browser", {"x-scheme-handler/http", "x-scheme-handler/https", "text/html"}},
+    {"Email", {"x-scheme-handler/mailto"}},
+    {"File Manager", {"inode/directory"}},
+    {"Text Editor", {"text/plain"}},
+    {"Images", {"image/png", "image/jpeg", "image/webp", "image/gif"}},
+    {"Video", {"video/mp4", "video/x-matroska", "video/webm"}},
+    {"Music", {"audio/mpeg", "audio/flac", "audio/ogg"}},
+    {"PDF", {"application/pdf"}},
+};
+
+static void on_default_app(GtkDropDown *dd, GParamSpec *p, gpointer data) {
+    GList *apps = g_object_get_data(G_OBJECT(dd), "apps");
+    GAppInfo *app = g_list_nth_data(apps, gtk_drop_down_get_selected(dd));
+    if (!app) return;
+    for (const char * const *m = DEFAULT_APPS[GPOINTER_TO_INT(data)].mimes; *m; m++)
+        g_app_info_set_as_default_for_type(app, *m, NULL);
+}
+
+static void free_app_list(gpointer list) {
+    g_list_free_full(list, g_object_unref);
+}
+
+static GtkWidget *build_apps_page(void) {
+    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_margin_start(page, 24);
+    gtk_widget_set_margin_end(page, 24);
+    gtk_widget_set_margin_top(page, 20);
+    gtk_widget_set_margin_bottom(page, 20);
+
+    GtkWidget *title = gtk_label_new("Default Apps");
+    gtk_widget_add_css_class(title, "title-2");
+    gtk_widget_set_halign(title, GTK_ALIGN_START);
+    gtk_widget_set_margin_bottom(title, 16);
+    gtk_box_append(GTK_BOX(page), title);
+
+    GtkWidget *g = make_group();
+    for (guint i = 0; i < G_N_ELEMENTS(DEFAULT_APPS); i++) {
+        const char *mime = DEFAULT_APPS[i].mimes[0];
+        GList *apps = g_app_info_get_all_for_type(mime);
+        if (!apps) continue;
+        GAppInfo *cur = g_app_info_get_default_for_type(mime, false);
+        GtkStringList *names = gtk_string_list_new(NULL);
+        guint sel = GTK_INVALID_LIST_POSITION, n = 0;
+        for (GList *l = apps; l; l = l->next, n++) {
+            gtk_string_list_append(names, g_app_info_get_display_name(l->data));
+            if (cur && g_app_info_equal(cur, l->data)) sel = n;
+        }
+        if (cur) g_object_unref(cur);
+        GtkWidget *dd = new_dd(G_LIST_MODEL(names));
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(dd), sel);
+        g_object_set_data_full(G_OBJECT(dd), "apps", apps, free_app_list);
+        g_signal_connect(dd, "notify::selected", G_CALLBACK(on_default_app), GINT_TO_POINTER(i));
+        group_add(g, srow(DEFAULT_APPS[i].label, NULL, dd, 16));
+    }
+    gtk_box_append(GTK_BOX(page), g);
+    return page;
+}
+
 static const NavItem NAV[] = {
     {"Home",       "go-home-symbolic",          "home"},
     {"Wi-Fi",      "network-wireless-symbolic", "network"},
@@ -2793,6 +2878,7 @@ static const NavItem NAV[] = {
     {"Mouse & Touchpad", "input-mouse-symbolic", "input"},
     {"Keyboard",   "input-keyboard-symbolic", "keyboard"},
     {"Shortcuts",  "preferences-desktop-keyboard-shortcuts-symbolic", "shortcuts"},
+    {"Default Apps", "application-x-executable-symbolic", "apps"},
     {"Power",      "power-profile-balanced-symbolic", "power"},
     {"About",      "help-about-symbolic", "about"},
 };
@@ -2806,6 +2892,7 @@ static GtkWidget *(*page_builder(const char *name))(void) {
         {"panel", build_panel_page}, {"desktop", build_desktop_page},
         {"menu", build_menu_page}, {"input", build_input_page},
         {"keyboard", build_keyboard_page}, {"shortcuts", build_shortcuts_page},
+        {"apps", build_apps_page},
         {"power", build_power_page}, {"control", build_control_page},
         {"about", build_about_page},
     };
