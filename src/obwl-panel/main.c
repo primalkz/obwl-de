@@ -10,6 +10,7 @@
 static GPtrArray *g_panels = NULL;  // all active panel windows
 
 void sni_watcher_start(void);
+extern GtkWidget *clock_button;
 
 /* org.obwl.Panel: Reload() and SetTheme(s). GtkSettings is per-process so
  * the settings app calls every component instead of just writing the file */
@@ -56,6 +57,14 @@ static void handle_method(GDBusConnection *conn, const char *sender,
         if (name) g_object_set(gtk_settings_get_default(), "gtk-font-name", name, NULL);
         g_dbus_method_invocation_return_value(inv, NULL);
 
+    } else if (strcmp(method, "ToggleCal") == 0) {
+        if (clock_button && gtk_widget_get_mapped(clock_button)) {
+            gtk_widget_activate(clock_button);
+            g_dbus_method_invocation_return_value(inv, NULL);
+        } else {
+            g_dbus_method_invocation_return_error(inv, G_DBUS_ERROR, G_DBUS_ERROR_FAILED, "no clock");
+        }
+
     } else {
         g_dbus_method_invocation_return_error(inv,
             G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD,
@@ -69,6 +78,7 @@ static const char iface_xml[] =
     "<node>"
     "  <interface name='org.obwl.Panel'>"
     "    <method name='Reload'/>"
+    "    <method name='ToggleCal'/>"
     "    <method name='SetTheme'>"
     "      <arg type='s' name='theme_name' direction='in'/>"
     "    </method>"

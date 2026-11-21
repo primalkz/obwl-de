@@ -285,7 +285,12 @@ int main(int argc, char *argv[]) {
         GError *err = NULL;
         GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &err);
         if (bus) {
-            g_dbus_connection_call_sync(bus,
+            // let the panel click its clock so the popup lines up
+            GVariant *r = g_dbus_connection_call_sync(bus,
+                "org.obwl.Panel", "/org/obwl/Panel", "org.obwl.Panel",
+                "ToggleCal", NULL, NULL, G_DBUS_CALL_FLAGS_NONE, 2000, NULL, NULL);
+            if (r) g_variant_unref(r);
+            else g_dbus_connection_call_sync(bus,
                 "org.obwl.Cal", "/org/obwl/Cal", "org.obwl.Cal",
                 "Toggle", NULL, NULL, G_DBUS_CALL_FLAGS_NONE, 2000, NULL, &err);
             g_object_unref(bus);

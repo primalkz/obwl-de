@@ -19,6 +19,9 @@ typedef struct {
     guint      timer_id;
 } ClockData;
 
+// W-c clicks this so the calendar opens under it
+GtkWidget *clock_button;
+
 static gboolean tick(gpointer user_data) {
     ClockData *d = user_data;
     time_t now = time(NULL);
@@ -32,8 +35,8 @@ static gboolean tick(gpointer user_data) {
 }
 
 static void clock_destroy(GtkWidget *widget, gpointer data) {
-    (void)widget;
     ClockData *d = data;
+    if (clock_button == widget) clock_button = NULL;
     if (d && d->timer_id)
         g_source_remove(d->timer_id);
     g_free(d);
@@ -87,6 +90,7 @@ static GtkWidget *clock_build(GtkOrientation orient, toml_table_t *opts) {
     d->timer_id = g_timeout_add_seconds(30, tick, d);
 
     g_signal_connect(d->button, "destroy", G_CALLBACK(clock_destroy), d);
+    clock_button = d->button;
 
     return d->button;
 }
