@@ -15,7 +15,7 @@
  * labwc binds A-Tab to obwl-switcher-toggle which calls Toggle() here */
 
 #define ICON_SIZE 48
-#define CARD_GAP  12
+#define CARD_GAP  4
 
 typedef struct {
     char    *title;
@@ -71,50 +71,53 @@ static const char SWITCHER_CSS[] =
     "window.obwl-switcher {"
     "  background: none; border: none; box-shadow: none; outline: none;"
     "}"
+    // room for the shadow inside the layer surface
     ".switcher-panel {"
     "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
-    "  border-radius: 18px;"
-    "  border: 1px solid alpha(@theme_fg_color, 0.10);"
-    "  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.55),"
-    "              0 8px 24px rgba(0, 0, 0, 0.30),"
-    "              inset 0 1px 0 alpha(@theme_fg_color, 0.06);"
-    "  padding: 24px 28px 20px 28px;"
+    "  border: 1px solid alpha(@theme_fg_color, 0.08);"
+    "  border-radius: 16px;"
+    "  box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.20);"
+    "  padding: 6px;"
+    "  margin: 48px;"
     "}"
     ".switcher-card {"
-    "  border-radius: 12px;"
-    "  padding: 14px 12px 12px 12px;"
-    "  min-width: 72px;"
-    "  border: 2px solid transparent;"
+    "  border-radius: 10px;"
+    "  padding: 16px;"
+    "  transition: background-color 100ms ease;"
     "}"
     ".switcher-card.selected {"
-    "  background-color: alpha(@theme_selected_bg_color, 0.22);"
-    "  border-color: @theme_selected_bg_color;"
+    "  background-color: alpha(@theme_fg_color, 0.10);"
     "}"
     ".switcher-card.minimized image {"
-    "  opacity: 0.35;"
+    "  opacity: 0.4;"
     "}"
-    ".switcher-sep {"
-    "  background-color: alpha(@theme_fg_color, 0.10);"
-    "  min-height: 1px;"
-    "  margin: 16px 4px 0 4px;"
-    "}"
-    ".ws-card {"
-    "  background-color: alpha(@theme_fg_color, 0.06);"
-    "  border: 2px solid transparent;"
-    "  border-radius: 12px;"
-    "  padding: 10px 12px;"
-    "  min-width: 96px;"
-    "}"
-    ".ws-card.current {"
-    "  background-color: alpha(@theme_selected_bg_color, 0.18);"
-    "  border-color: @theme_selected_bg_color;"
-    "}"
-    ".ws-name { font-weight: 600; }"
     ".switcher-title {"
     "  font-size: 13px;"
     "  font-weight: 500;"
-    "  margin-top: 10px;"
+    "  margin: 6px 12px 4px 12px;"
     "}"
+    ".ws-card {"
+    "  border-radius: 10px;"
+    "  padding: 10px 14px 12px 14px;"
+    "  min-width: 56px;"
+    "}"
+    ".ws-card.current {"
+    "  background-color: @theme_fg_color;"
+    "  color: @theme_bg_color;"
+    "}"
+    ".ws-name {"
+    "  font-size: 12px;"
+    "  font-weight: 600;"
+    "  opacity: 0.6;"
+    "}"
+    ".ws-card.current .ws-name { opacity: 1; }"
+    ".ws-empty {"
+    "  min-width: 28px;"
+    "  min-height: 28px;"
+    "  border: 1px dashed alpha(@theme_fg_color, 0.30);"
+    "  border-radius: 8px;"
+    "}"
+    ".ws-card.current .ws-empty { border-color: alpha(@theme_bg_color, 0.40); }"
     ;
 
 
@@ -167,6 +170,7 @@ static void ws_osd_show(void) {
         gtk_layer_set_namespace(g_ws_win, "obwl-workspaces");
         gtk_layer_set_keyboard_mode(g_ws_win, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
         g_ws_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, CARD_GAP);
+        gtk_box_set_homogeneous(GTK_BOX(g_ws_row), true);
         gtk_widget_add_css_class(g_ws_row, "switcher-panel");
         gtk_window_set_child(g_ws_win, g_ws_row);
     }
@@ -183,26 +187,30 @@ static void ws_osd_show(void) {
         gtk_widget_add_css_class(name, "ws-name");
         gtk_box_append(GTK_BOX(card), name);
 
-        GtkWidget *apps = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        GtkWidget *apps = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
         gtk_widget_set_halign(apps, GTK_ALIGN_CENTER);
         int shown = 0;
-        for (guint j = 0; j < g_sw->windows->len && shown < 5; j++) {
+        for (guint j = 0; j < g_sw->windows->len && shown < 3; j++) {
             WinEntry *e = g_ptr_array_index(g_sw->windows, j);
             if (e->ws && w->name && strcmp(e->ws, w->name) == 0) {
-                gtk_box_append(GTK_BOX(apps), app_icon(e->app_id, 24));
+                gtk_box_append(GTK_BOX(apps), app_icon(e->app_id, 32));
                 shown++;
             }
         }
         if (!shown) {
-            GtkWidget *empty = gtk_label_new("Empty");
-            gtk_widget_add_css_class(empty, "dim-label");
-            gtk_box_append(GTK_BOX(apps), empty);
+            GtkWidget *slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+            gtk_widget_add_css_class(slot, "ws-empty");
+            gtk_widget_set_valign(slot, GTK_ALIGN_CENTER);
+            gtk_box_append(GTK_BOX(apps), slot);
         }
-        gtk_widget_set_size_request(apps, -1, 24);
+        gtk_widget_set_size_request(apps, -1, 32);
         gtk_box_append(GTK_BOX(card), apps);
         gtk_box_append(GTK_BOX(g_ws_row), card);
     }
     gtk_window_present(g_ws_win);
+    cairo_region_t *none = cairo_region_create();
+    gdk_surface_set_input_region(gtk_native_get_surface(GTK_NATIVE(g_ws_win)), none);
+    cairo_region_destroy(none);
     if (g_ws_timer) g_source_remove(g_ws_timer);
     g_ws_timer = g_timeout_add(900, ws_osd_hide, NULL);
 }
@@ -666,10 +674,6 @@ static void build_window(GtkApplication *app) {
     g_sw->cards_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, CARD_GAP);
     gtk_widget_set_halign(g_sw->cards_box, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(backdrop), g_sw->cards_box);
-
-    GtkWidget *sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
-    gtk_widget_add_css_class(sep, "switcher-sep");
-    gtk_box_append(GTK_BOX(backdrop), sep);
 
     g_sw->title_lbl = gtk_label_new("");
     gtk_widget_add_css_class(g_sw->title_lbl, "switcher-title");
