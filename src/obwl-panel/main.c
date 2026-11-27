@@ -25,6 +25,7 @@ static void handle_method(GDBusConnection *conn, const char *sender,
     if (strcmp(method, "Reload") == 0) {
         if (g_panels)
             panels_reload_all(g_panels);
+        ipc_call("org.obwl.Desktop", "/org/obwl/Desktop", "org.obwl.Desktop", "Reload", NULL);
         g_dbus_method_invocation_return_value(inv, NULL);
 
     } else if (strcmp(method, "SetTheme") == 0) {

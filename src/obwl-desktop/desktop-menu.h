@@ -9,6 +9,7 @@ typedef struct {
     GtkWindow      *win;
     GtkWidget      *root;
     GtkWidget      *flow;
+    GtkWidget      *scroll;
     GList          *items;
     GFileMonitor   *monitor;
     char           *dir;

@@ -8,6 +8,7 @@
 #include "../common/style.h"
 #include "../common/config.h"
 #include "../common/log.h"
+#include "../common/layer.h"
 #include "desktop-menu.h"
 
 // desktop icons drawn over the wallpaper in one window
@@ -377,8 +378,26 @@ static gboolean on_key_pressed(GtkEventControllerKey *ctrl, guint keyval,
 }
 
 // reload in place so a desktop.toml change doesn't stack new providers
+// the wallpaper layer ignores exclusive zones
+static void fit_to_panels(void) {
+    int pad[4] = {12, 12, 12, 12};  // ObwlEdge order
+    toml_table_t *cfg = config_load(config_path("panel.toml"));
+    toml_array_t *arr = config_array(cfg, "panels");
+    int n = arr ? toml_array_nelem(arr) : 1;
+    for (int i = 0; i < n; i++) {
+        toml_table_t *pc = arr ? toml_table_at(arr, i) : config_table(cfg, "panel");
+        pad[layer_edge_from_str(config_str(pc, "edge", "top"))] += (int)config_int(pc, "size", 32);
+    }
+    config_free(cfg);
+    gtk_widget_set_margin_top(g_desk->scroll, pad[OBWL_EDGE_TOP]);
+    gtk_widget_set_margin_bottom(g_desk->scroll, pad[OBWL_EDGE_BOTTOM]);
+    gtk_widget_set_margin_start(g_desk->scroll, pad[OBWL_EDGE_LEFT]);
+    gtk_widget_set_margin_end(g_desk->scroll, pad[OBWL_EDGE_RIGHT]);
+}
+
 static void desktop_reload(void) {
     if (!g_desk || !g_desk->css) return;
+    fit_to_panels();
     char *css_str = build_desktop_css();
     gtk_css_provider_load_from_string(g_desk->css, css_str);
     g_free(css_str);
@@ -455,10 +474,8 @@ static void desktop_build(GtkApplication *app, GtkWindow *win) {
         GTK_POLICY_NEVER, GTK_POLICY_NEVER);
     gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(scroll), false);
 
-    gtk_widget_set_margin_top(scroll, 40);
-    gtk_widget_set_margin_bottom(scroll, 80);
-    gtk_widget_set_margin_start(scroll, 12);
-    gtk_widget_set_margin_end(scroll, 12);
+    g_desk->scroll = scroll;
+    fit_to_panels();
 
     g_desk->flow = gtk_flow_box_new();
     gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(g_desk->flow), true);
