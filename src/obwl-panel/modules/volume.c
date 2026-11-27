@@ -171,8 +171,9 @@ static GtkWidget *volume_build(GtkOrientation orient, toml_table_t *opts) {
 
     g_signal_connect(d->btn, "destroy", G_CALLBACK(volume_destroy), d);
 
-    read_volume_async(d);
+    // the read needs the cancellable the subscription makes
     start_subscription(d);
+    read_volume_async(d);
 
     return d->btn;
 }
