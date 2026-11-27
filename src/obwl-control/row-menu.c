@@ -48,8 +48,8 @@ GtkWidget *row_menu_action(GtkWidget *box, const char *label, bool destructive) 
         g_object_set_data(G_OBJECT(box), "has-actions", GINT_TO_POINTER(1));
     }
     GtkWidget *b = gtk_button_new_with_label(label);
-    gtk_widget_add_css_class(b, "flat");
-    if (destructive) gtk_widget_add_css_class(b, "destructive-action");
+    gtk_widget_add_css_class(b, "row-menu-item");
+    if (destructive) gtk_widget_add_css_class(b, "danger");
     gtk_label_set_xalign(GTK_LABEL(gtk_button_get_child(GTK_BUTTON(b))), 0);
     g_signal_connect(b, "clicked", G_CALLBACK(on_action), NULL);
     gtk_box_append(GTK_BOX(box), b);

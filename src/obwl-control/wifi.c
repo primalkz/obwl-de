@@ -285,7 +285,9 @@ static GtkWidget *build_ap_row(WifiPanel *p, NMAccessPoint *ap, bool is_active) 
         ApMenu *m = g_new0(ApMenu, 1);
         m->p = p;
         m->ap = g_object_ref(ap);
-        gtk_box_append(GTK_BOX(box), row_menu_button(fill_ap_menu, m, ap_menu_free));
+        GtkWidget *mb = row_menu_button(fill_ap_menu, m, ap_menu_free);
+        if (!is_active) gtk_widget_add_css_class(mb, "row-menu-reveal");
+        gtk_box_append(GTK_BOX(box), mb);
     }
 
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
@@ -358,10 +360,18 @@ static void update_status(WifiPanel *p) {
         char *ssid = ap_ssid_string(active);
         gtk_label_set_text(GTK_LABEL(p->status_lbl), ssid);
         g_free(ssid);
-    } else if (state == NM_DEVICE_STATE_DISCONNECTED) {
-        gtk_label_set_text(GTK_LABEL(p->status_lbl), "Not connected");
+    } else if (state == NM_DEVICE_STATE_DEACTIVATING) {
+        gtk_label_set_text(GTK_LABEL(p->status_lbl), "Disconnecting…");
+    } else if (state > NM_DEVICE_STATE_DISCONNECTED && state < NM_DEVICE_STATE_ACTIVATED && active) {
+        char *ssid = ap_ssid_string(active);
+        char *txt = g_strdup_printf("Connecting to %s…", ssid);
+        gtk_label_set_text(GTK_LABEL(p->status_lbl), txt);
+        g_free(txt);
+        g_free(ssid);
+    } else if (state > NM_DEVICE_STATE_DISCONNECTED && state < NM_DEVICE_STATE_ACTIVATED) {
+        gtk_label_set_text(GTK_LABEL(p->status_lbl), "Connecting…");
     } else {
-        gtk_label_set_text(GTK_LABEL(p->status_lbl), "Connecting...");
+        gtk_label_set_text(GTK_LABEL(p->status_lbl), "Not connected");
     }
 }
 
@@ -480,6 +490,7 @@ WifiPanel *wifi_panel_new(void) {
     gtk_widget_add_css_class(title, "heading");
     gtk_box_append(GTK_BOX(label_col), title);
     p->status_lbl = gtk_label_new("Loading...");
+    gtk_label_set_ellipsize(GTK_LABEL(p->status_lbl), PANGO_ELLIPSIZE_END);
     gtk_widget_set_halign(p->status_lbl, GTK_ALIGN_START);
     gtk_widget_add_css_class(p->status_lbl, "caption");
     gtk_widget_add_css_class(p->status_lbl, "dim-label");

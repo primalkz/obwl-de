@@ -75,6 +75,16 @@ static const char CONTROL_CSS[] =
     "  background-color: @theme_selected_bg_color;"
     "  color: @theme_selected_fg_color;"
     "}"
+    ".row-menu-item {"
+    "  all: unset;"
+    "  min-height: 28px;"
+    "  padding: 0 8px;"
+    "  border-radius: 8px;"
+    "}"
+    ".row-menu-item:hover, .row-menu-item:focus-visible { background-color: alpha(@theme_fg_color, 0.08); }"
+    ".row-menu-item.danger { color: @error_color; }"
+    ".row-menu-item.danger:hover, .row-menu-item.danger:focus-visible { background-color: alpha(@error_color, 0.14); }"
+    "row:not(:hover):not(:focus-within) .row-menu-reveal { opacity: 0; }"
     ;
 
 typedef struct {
