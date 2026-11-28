@@ -17,7 +17,7 @@ GList *apps_scan(void) {
         if (!G_IS_DESKTOP_APP_INFO(info)) continue;
 
         // skip apps that shouldn't appear in menus
-        if (g_desktop_app_info_get_nodisplay(info))   continue;
+        if (!g_app_info_should_show(G_APP_INFO(info))) continue;
         if (g_desktop_app_info_get_is_hidden(info))   continue;
 
         AppEntry *e = g_new0(AppEntry, 1);

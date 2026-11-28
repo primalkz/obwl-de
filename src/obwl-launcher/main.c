@@ -6,6 +6,7 @@
 #include <malloc.h>
 
 #include "apps.h"
+#include "../common/layer.h"
 #include "../common/log.h"
 #include "../common/config.h"
 #include "../common/ipc.h"
@@ -129,6 +130,7 @@ static void on_toggle_mode(GtkButton *btn, gpointer data) {
 
 static GtkWidget *make_mode_toggle_bar(void) {
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    gtk_widget_add_css_class(bar, "launcher-mode-bar");
 
     const char *modes[] = { "spotlight",         "grid"              };
     const char *icons[] = { "view-list-symbolic", "view-grid-symbolic"};
@@ -146,6 +148,12 @@ static GtkWidget *make_mode_toggle_bar(void) {
         gtk_box_append(GTK_BOX(bar), b);
     }
     return bar;
+}
+
+static GtkWidget *empty_label(void) {
+    GtkWidget *l = gtk_label_new("No apps match your search");
+    gtk_widget_add_css_class(l, "launcher-empty");
+    return l;
 }
 
 static void rebuild_results_box(void) {
@@ -171,6 +179,7 @@ static void rebuild_results_box(void) {
         g_signal_connect(g_state->results_box, "row-activated",
             G_CALLBACK(on_row_activated), NULL);
         gtk_widget_set_valign(g_state->results_box, GTK_ALIGN_START);
+        gtk_list_box_set_placeholder(GTK_LIST_BOX(g_state->results_box), empty_label());
     }
 
     gtk_widget_set_size_request(g_state->scroll, -1, is_grid ? 480 : 420);
@@ -190,20 +199,11 @@ static void populate_spotlight(const char *query) {
     for (GList *l = results; l && count < MAX_RESULTS; l = l->next, count++) {
         AppEntry *e = l->data;
 
-        GtkWidget *row_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-        gtk_widget_set_margin_start(row_box,  2);
-        gtk_widget_set_margin_end(row_box,    2);
+        GtkWidget *row_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
 
-        GtkWidget *icon_bg = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-        gtk_widget_add_css_class(icon_bg, "launcher-icon-bg");
-        gtk_widget_set_halign(icon_bg, GTK_ALIGN_CENTER);
-        gtk_widget_set_valign(icon_bg, GTK_ALIGN_CENTER);
         GtkWidget *icon = gtk_image_new_from_icon_name(e->icon);
-        gtk_image_set_pixel_size(GTK_IMAGE(icon), 28);
-        gtk_widget_set_vexpand(icon, true);
-        gtk_widget_set_vexpand(icon_bg, false);  // fill the tile without stretching the grid
-        gtk_box_append(GTK_BOX(icon_bg), icon);
-        gtk_box_append(GTK_BOX(row_box), icon_bg);
+        gtk_image_set_pixel_size(GTK_IMAGE(icon), 32);
+        gtk_box_append(GTK_BOX(row_box), icon);
 
         GtkWidget *text_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
         gtk_widget_set_hexpand(text_box, true);
@@ -251,7 +251,7 @@ static void populate_grid(const char *query) {
 
     GList *results = apps_search(g_state->all_apps, query);
     int count = 0;
-    int icon_sz = g_state->icon_size > 0 ? g_state->icon_size : 56;
+    int icon_sz = g_state->icon_size > 0 ? g_state->icon_size : 48;
 
     for (GList *l = results; l && count < MAX_GRID_RESULTS; l = l->next, count++) {
         AppEntry *e = l->data;
@@ -267,16 +267,10 @@ static void populate_grid(const char *query) {
         gtk_widget_set_valign(col, GTK_ALIGN_START);
         gtk_widget_set_halign(col, GTK_ALIGN_CENTER);
 
-        GtkWidget *icon_bg = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-        gtk_widget_add_css_class(icon_bg, "launcher-grid-icon-bg");
-        gtk_widget_set_halign(icon_bg, GTK_ALIGN_CENTER);
         GtkWidget *icon = gtk_image_new_from_icon_name(e->icon);
         gtk_image_set_pixel_size(GTK_IMAGE(icon), icon_sz);
         gtk_widget_set_halign(icon, GTK_ALIGN_CENTER);
-        gtk_widget_set_vexpand(icon, true);
-        gtk_widget_set_vexpand(icon_bg, false);  // fill the tile without stretching the grid
-        gtk_box_append(GTK_BOX(icon_bg), icon);
-        gtk_box_append(GTK_BOX(col), icon_bg);
+        gtk_box_append(GTK_BOX(col), icon);
 
         GtkWidget *lbl = gtk_label_new(e->name);
         gtk_label_set_ellipsize(GTK_LABEL(lbl), PANGO_ELLIPSIZE_END);
@@ -291,6 +285,10 @@ static void populate_grid(const char *query) {
         gtk_button_set_child(GTK_BUTTON(btn), col);
         gtk_flow_box_insert(GTK_FLOW_BOX(g_state->results_box), btn, -1);
     }
+    // one column so the message centers
+    gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(g_state->results_box), count ? 4 : 1);
+    if (!count)
+        gtk_flow_box_insert(GTK_FLOW_BOX(g_state->results_box), empty_label(), -1);
 
     g_list_free(results);
 }
@@ -348,6 +346,8 @@ static void focus_result(GtkWidget *next) {
     if (!next) {
         gtk_widget_grab_focus(g_state->search_entry);
     } else if (GTK_IS_FLOW_BOX_CHILD(next)) {
+        // the capture handler eats the key before gtk marks focus visible
+        gtk_window_set_focus_visible(g_state->win, true);
         gtk_widget_grab_focus(gtk_flow_box_child_get_child(GTK_FLOW_BOX_CHILD(next)));
     } else {
         gtk_list_box_select_row(GTK_LIST_BOX(g_state->results_box), GTK_LIST_BOX_ROW(next));
@@ -451,134 +451,119 @@ static void on_launcher_focus_change(GtkWindow *win, GParamSpec *p, gpointer dat
 
 static void build_launcher_window(GtkApplication *app) {
     static const char LAUNCHER_CSS[] =
-        // strongest shadow in the DE since this floats over everything
-        "window.launcher {"
+        "window.launcher { background: none; border: none; box-shadow: none; }"
+        ".launcher-card {"
         "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
         "  border-radius: 16px;"
         "  border: 1px solid alpha(@theme_fg_color, 0.12);"
-        "  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.50),"
-        "              0 4px 12px rgba(0, 0, 0, 0.28),"
+        "  box-shadow: 0 8px 16px -4px rgba(0, 0, 0, 0.40),"
+        "              0 2px 4px rgba(0, 0, 0, 0.20),"
         "              inset 0 1px 0 alpha(@theme_fg_color, 0.06);"
         "}"
         "window.launcher .launcher-search-area {"
-        "  background: linear-gradient(to bottom,"
-        "    alpha(@theme_fg_color, 0.03) 0%,"
-        "    alpha(@theme_fg_color, 0.00) 100%);"
-        "  border-radius: 16px 16px 0 0;"
         "  padding: 0 12px;"
         "}"
         "window.launcher .launcher-search {"
         "  all: unset;"
-        "  font-size: 1.5em;"
-        "  font-weight: 400;"
-        "  padding: 16px 4px 14px 10px;"
+        "  font-size: 1.35em;"
+        "  padding: 16px 4px 16px 8px;"
         "  color: @theme_fg_color;"
-        "  caret-color: @theme_selected_bg_color;"
+        "  caret-color: @theme_fg_color;"
         "}"
         // all: unset drops the gap between the search icon and the text
-        "window.launcher .launcher-search > image:first-child { margin-right: 12px; }"
+        "window.launcher .launcher-search > image:first-child { margin-right: 12px; opacity: 0.5; }"
         "window.launcher .launcher-search placeholder {"
-        "  color: alpha(@theme_fg_color, 0.25);"
+        "  color: alpha(@theme_fg_color, 0.35);"
         "}"
         "window.launcher .launcher-divider {"
-        "  background: alpha(@theme_fg_color, 0.07);"
+        "  background: alpha(@theme_fg_color, 0.08);"
         "  min-height: 1px;"
-        "  margin: 0 14px;"
+        "}"
+        "window.launcher .launcher-mode-bar {"
+        "  background: alpha(@theme_fg_color, 0.06);"
+        "  border-radius: 8px;"
+        "  padding: 2px;"
         "}"
         "window.launcher .launcher-mode-btn {"
         "  all: unset;"
         "  border-radius: 6px;"
-        "  padding: 5px 6px;"
-        "  color: alpha(@theme_fg_color, 0.40);"
-        "  transition: background-color 80ms ease;"
+        "  padding: 4px 6px;"
+        "  color: alpha(@theme_fg_color, 0.50);"
+        "  transition: background-color 100ms ease, color 100ms ease;"
         "}"
         "window.launcher .launcher-mode-btn:hover {"
-        "  background: alpha(@theme_fg_color, 0.10);"
         "  color: @theme_fg_color;"
         "}"
         "window.launcher .launcher-mode-btn.active {"
-        "  background: alpha(@theme_selected_bg_color, 0.18);"
-        "  color: @theme_selected_bg_color;"
+        "  background: mix(@theme_bg_color, @theme_fg_color, 0.14);"
+        "  color: @theme_fg_color;"
+        "  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);"
         "}"
-        "window.launcher listbox {"
+        "window.launcher list {"
         "  background: transparent;"
         "  border: none;"
-        "  padding: 8px 10px 10px;"
+        "  padding: 8px;"
         "}"
-        "window.launcher listbox > row {"
+        "window.launcher list > row {"
         "  all: unset;"
-        "  border-radius: 9px;"
-        "  padding: 10px 12px;"
-        "  margin: 3px 0;"
-        "  transition: background-color 70ms ease;"
+        "  border-radius: 8px;"
+        "  padding: 8px 10px;"
+        "  transition: background-color 100ms ease;"
         "}"
-        "window.launcher listbox > row:hover {"
-        "  background: alpha(@theme_fg_color, 0.06);"
+        "window.launcher list > row:hover {"
+        "  background: alpha(@theme_fg_color, 0.05);"
         "}"
-        "window.launcher listbox > row:selected {"
-        "  background: alpha(@theme_selected_bg_color, 0.15);"
-        "}"
-        "window.launcher .launcher-icon-bg {"
+        "window.launcher list > row:selected {"
         "  background: alpha(@theme_fg_color, 0.08);"
-        "  border-radius: 9px;"
-        "  min-width: 36px;"
-        "  min-height: 36px;"
-        "  padding: 4px;"
-        "}"
-        "window.launcher listbox > row:selected .launcher-icon-bg {"
-        "  background: alpha(@theme_selected_bg_color, 0.20);"
         "}"
         "window.launcher .launcher-app-name {"
-        "  font-size: 1.1em;"
+        "  font-size: 14px;"
         "  font-weight: 500;"
         "  color: @theme_fg_color;"
         "}"
         "window.launcher .launcher-app-sub {"
-        "  font-size: 0.9em;"
-        "  color: @theme_fg_color;"
-        "  opacity: 0.45;"
-        "  margin-top: 1px;"
+        "  font-size: 13px;"
+        "  color: alpha(@theme_fg_color, 0.55);"
         "}"
         "window.launcher .launcher-hint {"
-        "  font-size: 0.85em;"
-        "  color: @theme_selected_bg_color;"
-        "  opacity: 0;"
-        "  padding: 2px 6px;"
+        "  font-size: 12px;"
+        "  color: alpha(@theme_fg_color, 0.60);"
+        "  background: alpha(@theme_fg_color, 0.08);"
         "  border-radius: 4px;"
-        "  border: 1px solid alpha(@theme_selected_bg_color, 0.35);"
+        "  padding: 1px 6px;"
+        "  opacity: 0;"
         "}"
-        "window.launcher listbox > row:selected .launcher-hint {"
+        "window.launcher list > row:selected .launcher-hint {"
         "  opacity: 1;"
+        "}"
+        "window.launcher .launcher-empty {"
+        "  font-size: 14px;"
+        "  color: alpha(@theme_fg_color, 0.55);"
+        "  padding: 32px 16px;"
         "}"
         "window.launcher flowbox {"
         "  background: transparent;"
         "  border: none;"
-        "  padding: 14px 14px 16px;"
+        "  padding: 12px;"
         "}"
         "window.launcher flowboxchild { all: unset; }"
         "window.launcher .launcher-grid-item {"
         "  all: unset;"
         "  border-radius: 12px;"
-        "  padding: 12px 8px 10px;"
+        "  padding: 14px 8px 10px;"
         "  min-width: 84px;"
-        "  transition: background-color 80ms ease;"
+        "  transition: background-color 100ms ease;"
         "}"
-        "window.launcher .launcher-grid-item:hover,"
+        "window.launcher .launcher-grid-item:hover {"
+        "  background: alpha(@theme_fg_color, 0.05);"
+        "}"
         "window.launcher .launcher-grid-item:focus-visible {"
-        "  background: alpha(@theme_fg_color, 0.07);"
-        "}"
-        "window.launcher .launcher-grid-icon-bg {"
-        "  background: alpha(@theme_fg_color, 0.09);"
-        "  border-radius: 14px;"
-        "  min-width: 56px;"
-        "  min-height: 56px;"
-        "  padding: 4px;"
+        "  background: alpha(@theme_fg_color, 0.08);"
         "}"
         "window.launcher .launcher-grid-label {"
-        "  font-size: 0.95em;"
+        "  font-size: 13px;"
         "  color: @theme_fg_color;"
         "  margin-top: 8px;"
-        "  line-height: 1.35;"
         "}"
         ;
 
@@ -588,7 +573,7 @@ static void build_launcher_window(GtkApplication *app) {
     g_state->win = GTK_WINDOW(gtk_application_window_new(app));
     gtk_window_set_title(g_state->win, "obwl-launcher");
     gtk_window_set_decorated(g_state->win, false);
-    gtk_window_set_default_size(g_state->win, 560, -1);
+    gtk_window_set_default_size(g_state->win, 560 + 2 * POPUP_PAD, -1);
     gtk_widget_add_css_class(GTK_WIDGET(g_state->win), "launcher");
 
     // APPLICATION priority so @theme_* resolves from the GTK theme above us
@@ -606,7 +591,7 @@ static void build_launcher_window(GtkApplication *app) {
     // ON_DEMAND so clicks outside reach the compositor
     gtk_layer_set_keyboard_mode(g_state->win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
     gtk_layer_set_anchor(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, true);
-    gtk_layer_set_margin(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, 120);
+    gtk_layer_set_margin(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, 120 - POPUP_PAD);
 
     const char *cfg_path = config_path("panel.toml");
     toml_table_t *pcfg = config_load(cfg_path);
@@ -620,8 +605,8 @@ static void build_launcher_window(GtkApplication *app) {
     bool is_grid = (g_state->style == LAUNCHER_STYLE_GRID);
 
     if (is_grid) {
-        gtk_window_set_default_size(g_state->win, 680, -1);
-        gtk_layer_set_margin(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, 60);
+        gtk_window_set_default_size(g_state->win, 680 + 2 * POPUP_PAD, -1);
+        gtk_layer_set_margin(g_state->win, GTK_LAYER_SHELL_EDGE_TOP, 60 - POPUP_PAD);
     }
 
     GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -633,7 +618,7 @@ static void build_launcher_window(GtkApplication *app) {
     gtk_widget_add_css_class(g_state->search_entry, "launcher-search");
     gtk_widget_set_hexpand(g_state->search_entry, true);
     gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(g_state->search_entry),
-        "Search apps...");
+        "Search apps");
     g_signal_connect(g_state->search_entry, "search-changed",
         G_CALLBACK(on_search_changed), NULL);
     g_signal_connect(g_state->search_entry, "activate",
@@ -658,7 +643,7 @@ static void build_launcher_window(GtkApplication *app) {
     rebuild_results_box();  // creates the right box type for current style
     gtk_box_append(GTK_BOX(vbox), g_state->scroll);
 
-    gtk_window_set_child(g_state->win, vbox);
+    layer_popup_card(g_state->win, vbox, "launcher-card");
 
     GtkEventController *key = gtk_event_controller_key_new();
     g_signal_connect(key, "key-pressed", G_CALLBACK(on_key_press), NULL);
