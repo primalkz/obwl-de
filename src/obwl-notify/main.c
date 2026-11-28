@@ -6,6 +6,7 @@
 
 #include "../common/log.h"
 #include "../common/config.h"
+#include "../common/layer.h"
 
 #define DEFAULT_TIMEOUT_MS 4000
 #define MAX_TOASTS         5      // max visible at once
@@ -25,46 +26,46 @@ static const int TOAST_GAP   = 8;
 static const int TOAST_MARGIN = 12;
 
 static const char NOTIFY_CSS[] =
-    "window.toast {"
+    "window.toast { background: none; border: none; box-shadow: none; }"
+    ".toast-card {"
     "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
-    "  border-radius: 14px;"
+    "  color: @theme_fg_color;"
     "  border: 1px solid alpha(@theme_fg_color, 0.10);"
-    "  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.40),"
-    "              0 2px 6px rgba(0, 0, 0, 0.24),"
-    "              inset 0 1px 0 alpha(@theme_fg_color, 0.06);"
+    "  border-radius: 12px;"
+    "  box-shadow: 0 8px 16px -4px rgba(0, 0, 0, 0.40), 0 2px 4px rgba(0, 0, 0, 0.20);"
     "}"
     ".toast-title {"
-    "  font-weight: 600;"
-    "  font-size: 13px;"
-    "  color: @theme_fg_color;"
+    "  font-weight: 500;"
+    "  font-size: 14px;"
     "}"
     ".toast-body {"
-    "  font-size: 12px;"
-    "  color: @theme_fg_color;"
-    "  opacity: 0.70;"
+    "  font-size: 14px;"
+    "  color: alpha(@theme_fg_color, 0.70);"
     "}"
+    ".toast-image { border-radius: 8px; }"
+    ".toast-body link { color: inherit; text-decoration: underline; }"
     ".toast-close {"
     "  all: unset;"
-    "  padding: 0 3px;"
     "  min-width: 20px;"
     "  min-height: 20px;"
-    "  color: @theme_fg_color;"
-    "  opacity: 0.45;"
-    "  border-radius: 5px;"
+    "  border-radius: 4px;"
+    "  color: alpha(@theme_fg_color, 0.55);"
     "}"
+    ".toast-close image { -gtk-icon-size: 16px; }"
     ".toast-close:hover {"
-    "  opacity: 0.90;"
+    "  color: @theme_fg_color;"
     "  background-color: alpha(@theme_fg_color, 0.10);"
     "}";
 
 // restack so toasts don't overlap
 static void restack_toasts(void) {
-    int offset = TOAST_MARGIN;
+    int offset = TOAST_MARGIN - POPUP_PAD;
     for (GList *l = g_toasts; l; l = l->next) {
         Toast *t = l->data;
+        int h = 0;
+        gtk_widget_measure(GTK_WIDGET(t->win), GTK_ORIENTATION_VERTICAL, TOAST_WIDTH + 2 * POPUP_PAD, NULL, &h, NULL, NULL);
         gtk_layer_set_margin(t->win, GTK_LAYER_SHELL_EDGE_TOP, offset);
-        offset += TOAST_GAP;  // actual height tracked by layer-shell per window
-        offset += 80;  // rough toast height - good enough
+        offset += h - 2 * POPUP_PAD + TOAST_GAP;
     }
 }
 
@@ -111,8 +112,42 @@ static gboolean on_toast_timeout(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+static GtkWidget *notify_image(GVariant *hints, const char *app_icon) {
+    GVariant *data = g_variant_lookup_value(hints, "image-data", G_VARIANT_TYPE("(iiibiiay)"));
+    if (!data) data = g_variant_lookup_value(hints, "image_data", G_VARIANT_TYPE("(iiibiiay)"));
+    if (data) {
+        int w, h, stride, bits, ch;
+        gboolean alpha;
+        GVariant *px;
+        g_variant_get(data, "(iiibii@ay)", &w, &h, &stride, &alpha, &bits, &ch, &px);
+        GBytes *bytes = g_variant_get_data_as_bytes(px);
+        GdkTexture *tex = NULL;
+        if (w > 0 && h > 0 && bits == 8 && ch == (alpha ? 4 : 3) && stride >= w * ch
+            && g_bytes_get_size(bytes) >= (gsize)stride * (h - 1) + (gsize)w * ch)
+            tex = gdk_memory_texture_new(w, h, alpha ? GDK_MEMORY_R8G8B8A8 : GDK_MEMORY_R8G8B8, bytes, stride);
+        g_bytes_unref(bytes);
+        g_variant_unref(px);
+        g_variant_unref(data);
+        if (tex) {
+            GtkWidget *img = gtk_image_new_from_paintable(GDK_PAINTABLE(tex));
+            g_object_unref(tex);
+            return img;
+        }
+    }
+    const char *path = NULL;
+    if (!g_variant_lookup(hints, "image-path", "&s", &path))
+        g_variant_lookup(hints, "image_path", "&s", &path);
+    const char *name = path && *path ? path : app_icon;
+    if (!name || !*name) return NULL;
+    char *file = g_str_has_prefix(name, "file://") ? g_filename_from_uri(name, NULL, NULL) : NULL;
+    GtkWidget *img = file || g_path_is_absolute(name) ? gtk_image_new_from_file(file ? file : name)
+                                                     : gtk_image_new_from_icon_name(name);
+    g_free(file);
+    return img;
+}
+
 static guint32 show_notification(const char *app_name, const char *summary,
-    const char *body, const char *icon, int timeout_ms)
+    const char *body, const char *icon, GVariant *hints, int timeout_ms)
 {
     (void)app_name;
 
@@ -139,22 +174,29 @@ static guint32 show_notification(const char *app_name, const char *summary,
     gtk_layer_set_keyboard_mode(t->win, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
     gtk_layer_set_anchor(t->win, GTK_LAYER_SHELL_EDGE_TOP,   true);
     gtk_layer_set_anchor(t->win, GTK_LAYER_SHELL_EDGE_RIGHT, true);
-    gtk_layer_set_margin(t->win, GTK_LAYER_SHELL_EDGE_RIGHT, TOAST_MARGIN);
-    gtk_widget_set_size_request(GTK_WIDGET(t->win), TOAST_WIDTH, -1);
+    gtk_layer_set_margin(t->win, GTK_LAYER_SHELL_EDGE_RIGHT, TOAST_MARGIN - POPUP_PAD);
 
-    GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_set_margin_start(outer,  12);
-    gtk_widget_set_margin_end(outer,    12);
-    gtk_widget_set_margin_top(outer,    10);
-    gtk_widget_set_margin_bottom(outer, 10);
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_set_size_request(row, TOAST_WIDTH - 32, -1);
+    gtk_widget_set_margin_start(row,  16);
+    gtk_widget_set_margin_end(row,    12);
+    gtk_widget_set_margin_top(row,    10);
+    gtk_widget_set_margin_bottom(row, 10);
+
+    GtkWidget *img = notify_image(hints, icon);
+    if (img) {
+        gtk_image_set_pixel_size(GTK_IMAGE(img), 32);
+        gtk_widget_set_valign(img, GTK_ALIGN_START);
+        gtk_widget_set_overflow(img, GTK_OVERFLOW_HIDDEN);
+        gtk_widget_add_css_class(img, "toast-image");
+        gtk_box_append(GTK_BOX(row), img);
+    }
+
+    GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_widget_set_hexpand(outer, true);
+    gtk_box_append(GTK_BOX(row), outer);
 
     GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-
-    if (icon && *icon) {
-        GtkWidget *img = gtk_image_new_from_icon_name(icon);
-        gtk_image_set_pixel_size(GTK_IMAGE(img), 22);
-        gtk_box_append(GTK_BOX(header), img);
-    }
 
     GtkWidget *title = gtk_label_new(summary ?: "");
     gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
@@ -165,6 +207,7 @@ static guint32 show_notification(const char *app_name, const char *summary,
 
     GtkWidget *close_btn = gtk_button_new_from_icon_name("window-close-symbolic");
     gtk_widget_add_css_class(close_btn, "toast-close");
+    gtk_widget_set_valign(close_btn, GTK_ALIGN_START);
     g_object_set_data(G_OBJECT(close_btn), "toast", t);
     g_signal_connect_swapped(close_btn, "clicked",
         G_CALLBACK(dismiss_toast), t);
@@ -173,26 +216,35 @@ static guint32 show_notification(const char *app_name, const char *summary,
     gtk_box_append(GTK_BOX(outer), header);
 
     if (body && *body) {
-        GtkWidget *body_label = gtk_label_new(body);
+        GtkWidget *body_label = gtk_label_new(NULL);
+        if (pango_parse_markup(body, -1, 0, NULL, NULL, NULL, NULL))
+            gtk_label_set_markup(GTK_LABEL(body_label), body);
+        else
+            gtk_label_set_text(GTK_LABEL(body_label), body);
+        gtk_label_set_xalign(GTK_LABEL(body_label), 0);
         gtk_label_set_wrap(GTK_LABEL(body_label), true);
         gtk_label_set_wrap_mode(GTK_LABEL(body_label), PANGO_WRAP_WORD_CHAR);
-        gtk_label_set_max_width_chars(GTK_LABEL(body_label), 48);
+        // wrap to the card width instead of widening it
+        gtk_label_set_max_width_chars(GTK_LABEL(body_label), 1);
         gtk_widget_set_halign(body_label, GTK_ALIGN_START);
         gtk_widget_add_css_class(body_label, "toast-body");
-        gtk_widget_set_margin_top(body_label, 4);
         gtk_box_append(GTK_BOX(outer), body_label);
     }
 
-    gtk_window_set_child(t->win, outer);
+    layer_popup_card(t->win, row, "toast-card");
 
-    GtkCssProvider *css = gtk_css_provider_new();
-    gtk_css_provider_load_from_string(css, NOTIFY_CSS);
-    gtk_style_context_add_provider_for_display(
-        gtk_widget_get_display(GTK_WIDGET(t->win)),
-        GTK_STYLE_PROVIDER(css),
-        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION
-    );
-    g_object_unref(css);
+    static bool styled = false;
+    if (!styled) {
+        GtkCssProvider *css = gtk_css_provider_new();
+        gtk_css_provider_load_from_string(css, NOTIFY_CSS);
+        gtk_style_context_add_provider_for_display(
+            gtk_widget_get_display(GTK_WIDGET(t->win)),
+            GTK_STYLE_PROVIDER(css),
+            GTK_STYLE_PROVIDER_PRIORITY_APPLICATION
+        );
+        g_object_unref(css);
+        styled = true;
+    }
 
     g_toasts = g_list_append(g_toasts, t);
     restack_toasts();
@@ -219,11 +271,11 @@ static void handle_notify_method(GDBusConnection *conn, const char *sender,
         const char *app_name, *summary, *body, *icon;
         guint32 replaces_id;
         gint32 timeout;
-        GVariant *actions, *hints;
 
-        g_variant_get(params, "(&su&s&s&sav@a{sv}i)",
+        GVariant *hints;
+        g_variant_get(params, "(&su&s&s&s@as@a{sv}i)",
             &app_name, &replaces_id, &icon, &summary, &body,
-            &actions, &hints, &timeout);
+            NULL, &hints, &timeout);
 
         if (replaces_id > 0) {
             for (GList *l = g_toasts; l; l = l->next) {
@@ -235,7 +287,8 @@ static void handle_notify_method(GDBusConnection *conn, const char *sender,
             }
         }
 
-        guint32 id = show_notification(app_name, summary, body, icon, timeout);
+        guint32 id = show_notification(app_name, summary, body, icon, hints, timeout);
+        g_variant_unref(hints);
         g_dbus_method_invocation_return_value(inv, g_variant_new("(u)", id));
 
     } else if (strcmp(method, "CloseNotification") == 0) {
