@@ -27,7 +27,7 @@ static const char CONTROL_CSS[] =
     "              0 2px 4px rgba(0, 0, 0, 0.20),"
     "              inset 0 1px 0 alpha(@theme_fg_color, 0.06);"
     "}"
-    ".ctrl-sep { margin: 6px 14px; }"
+    ".ctrl-sep { margin: 6px 14px; background-color: alpha(@theme_fg_color, 0.08); }"
     "window.obwl-control scale trough {"
     "  background-color: alpha(@theme_fg_color, 0.14);"
     "  min-height: 4px;"
@@ -58,9 +58,10 @@ static const char CONTROL_CSS[] =
     ".ctrl-action {"
     "  border-radius: 8px;"
     "  padding: 4px 2px;"
-    "  font-size: 12px;"
     "}"
-    // qogir frames checked or hovered flat buttons so the circle shows state
+    ".ctrl-card .heading { font-size: 14px; font-weight: 500; }"
+    ".ctrl-card .caption, .ctrl-card label.dim-label, .ctrl-card dropdown { font-size: 13px; }"
+    // some themes frame flat buttons and the circle already shows state
     ".ctrl-action, .ctrl-action:hover, .ctrl-action:checked, .ctrl-action:focus {"
     "  background: none; box-shadow: none; border-color: transparent; outline: none;"
     "}"
@@ -504,7 +505,7 @@ static void build_window(GtkApplication *app) {
 
     GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_margin_top(vbox, 6);
-    gtk_widget_set_margin_bottom(vbox, 10);
+    gtk_widget_set_margin_bottom(vbox, 6);
 
     g_ctrl->wifi = wifi_panel_new();
     g_ctrl->sec_wifi = wifi_panel_get_widget(g_ctrl->wifi);
@@ -568,8 +569,8 @@ static void build_window(GtkApplication *app) {
     GtkWidget *nl_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_widget_set_margin_start(nl_row, 14);
     gtk_widget_set_margin_end(nl_row, 14);
-    gtk_widget_set_margin_top(nl_row, 10);
-    gtk_widget_set_margin_bottom(nl_row, 10);
+    gtk_widget_set_margin_top(nl_row, 6);
+    gtk_widget_set_margin_bottom(nl_row, 6);
     GtkWidget *nl_icon = gtk_image_new_from_icon_name("weather-clear-night-symbolic");
     gtk_image_set_pixel_size(GTK_IMAGE(nl_icon), 16);
     gtk_box_append(GTK_BOX(nl_row), nl_icon);
@@ -628,7 +629,8 @@ static void build_window(GtkApplication *app) {
     gtk_image_set_pixel_size(GTK_IMAGE(dnd_ic), 16);
     gtk_widget_set_halign(dnd_ic, GTK_ALIGN_CENTER);
     gtk_widget_set_valign(dnd_ic, GTK_ALIGN_CENTER);
-    GtkWidget *dnd_lbl = action_label("Do Not Disturb");
+    GtkWidget *dnd_lbl = action_label("DND");
+    gtk_widget_set_tooltip_text(dnd_btn, "Do Not Disturb");
     gtk_label_set_justify(GTK_LABEL(dnd_lbl), GTK_JUSTIFY_CENTER);
     gtk_box_append(GTK_BOX(dnd_col), action_icon(dnd_ic));
     gtk_box_append(GTK_BOX(dnd_col), dnd_lbl);

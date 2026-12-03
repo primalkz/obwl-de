@@ -67,7 +67,7 @@ static void win_entry_free(gpointer p) {
 
 
 static const char SWITCHER_CSS[] =
-    // themes like qogir frame windows but these are bare canvases for a card
+    // some themes frame every window but these are bare canvases
     "window.obwl-switcher {"
     "  background: none; border: none; box-shadow: none; outline: none;"
     "}"
