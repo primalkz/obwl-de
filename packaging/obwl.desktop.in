@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=obwl
 Comment=Minimal GTK4 floating desktop environment
-Exec=obwl-session
-TryExec=obwl-session
+Exec=@BINDIR@/obwl-session
+TryExec=@BINDIR@/obwl-session
 Type=Application
 DesktopNames=obwl;wlroots

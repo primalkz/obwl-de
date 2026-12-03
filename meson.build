@@ -125,7 +125,10 @@ install_data(
   'data/dbus/org.obwl.Notify.service',
   install_dir: get_option('datadir') / 'dbus-1/services',
 )
-install_data(
-  'packaging/obwl.desktop',
-  install_dir: get_option('datadir') / 'wayland-sessions',
+# display managers only scan /usr/share so the session lands there whatever the prefix
+configure_file(
+  input: 'packaging/obwl.desktop.in',
+  output: 'obwl.desktop',
+  configuration: {'BINDIR': get_option('prefix') / get_option('bindir')},
+  install_dir: '/usr/share/wayland-sessions',
 )
