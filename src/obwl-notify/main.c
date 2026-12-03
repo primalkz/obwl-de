@@ -170,7 +170,7 @@ static guint32 show_notification(const char *app_name, const char *summary,
     gtk_layer_init_for_window(t->win);
     gtk_layer_set_layer(t->win, GTK_LAYER_SHELL_LAYER_OVERLAY);
     gtk_layer_set_namespace(t->win, "obwl-notify");
-    gtk_layer_set_exclusive_zone(t->win, -1);
+    gtk_layer_set_exclusive_zone(t->win, 0);
     gtk_layer_set_keyboard_mode(t->win, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
     gtk_layer_set_anchor(t->win, GTK_LAYER_SHELL_EDGE_TOP,   true);
     gtk_layer_set_anchor(t->win, GTK_LAYER_SHELL_EDGE_RIGHT, true);
