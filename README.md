@@ -48,14 +48,12 @@ sudo pacman -S gtk4-layer-shell
 ## Building
 
 ```sh
-meson setup build
-ninja -C build
+make
+sudo make install
 ```
 
-Install (to /usr/local by default):
-```sh
-sudo ninja -C build install
-```
+Use `make PREFIX=/usr` for a different prefix and `sudo make uninstall` to remove it.
+The Makefile just wraps meson, so `meson setup build && ninja -C build` still works.
 
 ## Testing without installing
 
@@ -69,10 +67,7 @@ This uses `WLR_BACKENDS=wayland` to nest labwc inside your existing session.
 ## First login
 
 1. Install and enable your greeter (greetd, SDDM, ly, etc.)
-2. Install the session file:
-   ```sh
-   sudo install -m644 packaging/obwl.desktop /usr/share/wayland-sessions/
-   ```
+2. `sudo make install` adds the session to `/usr/share/wayland-sessions/`
 3. Select "obwl" from the greeter's session picker
 
 ## Configuration
