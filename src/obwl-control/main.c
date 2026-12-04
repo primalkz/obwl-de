@@ -18,7 +18,10 @@
  * toggled over DBus. sections are wifi, bluetooth, audio and media */
 
 static const char CONTROL_CSS[] =
-    "window.obwl-control { background: none; border: none; box-shadow: none; }"
+    "window.obwl-control, window.obwl-control.background, window.obwl-control.csd { background: none; border: none; box-shadow: none; }"
+    "window.obwl-control popover, window.obwl-control popover.background, window.obwl-control popover.menu {"
+    "  background: none; border: none; box-shadow: none;"
+    "}"
     ".ctrl-card {"
     "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
     "  border-radius: 16px;"
@@ -571,6 +574,7 @@ static void build_window(GtkApplication *app) {
     gtk_widget_set_margin_end(nl_row, 14);
     gtk_widget_set_margin_top(nl_row, 6);
     gtk_widget_set_margin_bottom(nl_row, 6);
+    gtk_widget_set_size_request(nl_row, -1, 28);
     GtkWidget *nl_icon = gtk_image_new_from_icon_name("weather-clear-night-symbolic");
     gtk_image_set_pixel_size(GTK_IMAGE(nl_icon), 16);
     gtk_box_append(GTK_BOX(nl_row), nl_icon);
@@ -610,8 +614,6 @@ static void build_window(GtkApplication *app) {
 
     // 4 always visible plus an expand button that reveals the power row
     GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_widget_set_margin_start(actions, 14);
-    gtk_widget_set_margin_end(actions, 14);
     gtk_widget_set_margin_top(actions, 6);
 
     GtkWidget *row1_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
@@ -648,7 +650,7 @@ static void build_window(GtkApplication *app) {
     GtkWidget *dark_ic = gtk_image_new_from_gicon(dark_gicon);
     g_object_unref(dark_gicon);
     gtk_image_set_pixel_size(GTK_IMAGE(dark_ic), 16);
-    GtkWidget *dark_lbl = action_label("Dark Style");
+    GtkWidget *dark_lbl = action_label("Dark Mode");
     gtk_box_append(GTK_BOX(dark_col), action_icon(dark_ic));
     gtk_box_append(GTK_BOX(dark_col), dark_lbl);
     gtk_button_set_child(GTK_BUTTON(dark_btn), dark_col);

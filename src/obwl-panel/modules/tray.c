@@ -424,7 +424,7 @@ static void add_tray_item(TrayData *d, const char *sni_id) {
 
     for (GList *l = d->items; l; l = l->next) {
         TrayItem *t = l->data;
-        if (strcmp(t->service, bus_name) == 0) {
+        if (strcmp(t->service, bus_name) == 0 && strcmp(t->sni_path, obj_path) == 0) {
             g_free(bus_name);
             g_free(obj_path);
             return;

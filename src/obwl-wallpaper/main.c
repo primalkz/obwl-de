@@ -6,6 +6,8 @@
 #include <stdbool.h>
 #include <string.h>
 #include <stdlib.h>
+#include <malloc.h>
+#include <math.h>
 #include <cairo/cairo.h>
 
 #include "common/log.h"
@@ -45,19 +47,23 @@ static void update_wallpaper_on_output(WallpaperOutput *out) {
     }
 
     // decode at output size since a 5k jpeg is ~59 MB as a full texture
-    // shortcut: integer monitor scale until fractional outputs need the exact surface scale
     GdkRectangle geo;
     gdk_monitor_get_geometry(out->monitor, &geo);
-    int scale = MAX(gdk_monitor_get_scale_factor(out->monitor), 1);
-    int w = MAX(geo.width * scale, 1);
-
+    double scale = gdk_monitor_get_scale(out->monitor);
+    int iw = 0, ih = 0;
     G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    gdk_pixbuf_get_file_info(g_image_path, &iw, &ih);
+    double fx = geo.width * scale / MAX(iw, 1), fy = geo.height * scale / MAX(ih, 1);
+    double f = MIN(mode_to_fit(g_mode) == GTK_CONTENT_FIT_CONTAIN ? MIN(fx, fy) : MAX(fx, fy), 1.0);
+    int w = iw > 0 ? MAX((int)ceil(iw * f), 1) : -1;
+
     GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(g_image_path, w, -1, TRUE, NULL);
     if (pb) {
         GdkTexture *tex = gdk_texture_new_for_pixbuf(pb);
         gtk_picture_set_paintable(GTK_PICTURE(out->picture), GDK_PAINTABLE(tex));
         g_object_unref(tex);
         g_object_unref(pb);
+        malloc_trim(0);
     }
     G_GNUC_END_IGNORE_DEPRECATIONS
     if (!pb) {
