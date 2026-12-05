@@ -12,7 +12,11 @@
  * run by obwl-session on first login (if no obwl config is detected). */
 
 // can be overridden at runtime for dev use: OBWL_DATA_DIR=./data/default-config obwl-init-config
+#ifdef OBWL_DATA_DIR_DEFAULT
+#define DATA_DIR_DEFAULT OBWL_DATA_DIR_DEFAULT
+#else
 #define DATA_DIR_DEFAULT "/usr/share/obwl/default-config"
+#endif
 
 static int copy_file(const char *src, const char *dst) {
     // don't overwrite - idempotent on repeated runs
@@ -94,8 +98,11 @@ int main(int argc, char *argv[]) {
     }
 
     const char *data_dir = getenv("OBWL_DATA_DIR");
-    if (!data_dir || !*data_dir)
+    if (!data_dir || !*data_dir) {
         data_dir = DATA_DIR_DEFAULT;
+        if (access(data_dir, F_OK) != 0 && access("/usr/share/obwl/default-config", F_OK) == 0)
+            data_dir = "/usr/share/obwl/default-config";
+    }
 
     printf("obwl-init-config: setting up ~/.config/ (from %s) ...\n", data_dir);
 

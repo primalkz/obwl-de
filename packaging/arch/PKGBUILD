@@ -4,7 +4,7 @@ pkgname=obwl-de
 pkgver=0.1.0
 pkgrel=1
 pkgdesc="Minimal GTK4 floating desktop environment on top of labwc"
-arch=('x86_64')
+arch=('x86_64' 'aarch64')
 url="https://github.com/pmkz/obwl-de"
 license=('GPL2')
 
@@ -40,7 +40,9 @@ optdepends=(
     'slurp: region selection for screenshots'
     'wl-clipboard: clipboard integration'
     'wlopm: display power management (DPMS) for idle daemon'
+    'wlr-randr: display resolution, scale and multi-monitor settings'
     'brightnessctl: brightness control'
+    'power-profiles-daemon: power mode switcher in control center'
     'foot: recommended terminal emulator'
     'xdg-desktop-portal-wlr: portals (screen sharing, file pickers)'
 )

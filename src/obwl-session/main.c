@@ -41,6 +41,15 @@ static void setup_env(void) {
     const char *cursor_size = getenv("XCURSOR_SIZE");
     if (!cursor_size || !*cursor_size)
         setenv_safe("XCURSOR_SIZE", "24");
+
+    const char *xdg = getenv("XDG_DATA_DIRS");
+    if (!xdg || !*xdg) {
+        setenv_safe("XDG_DATA_DIRS", "/usr/local/share:/usr/share");
+    } else if (!strstr(xdg, "/usr/local/share")) {
+        char buf[1024];
+        snprintf(buf, sizeof(buf), "/usr/local/share:%s", xdg);
+        setenv_safe("XDG_DATA_DIRS", buf);
+    }
 }
 
 static void import_to_dbus_and_systemd(void) {

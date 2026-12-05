@@ -37,7 +37,7 @@ sudo pacman -S labwc gtk4 gtk4-layer-shell wayland wayland-protocols \
 
 **Optional but expected:**
 ```
-sudo pacman -S grim slurp wl-clipboard wlopm brightnessctl foot
+sudo pacman -S grim slurp wl-clipboard wlopm wlr-randr brightnessctl foot power-profiles-daemon
 ```
 
 `gtk4-layer-shell` is required - install it before building:

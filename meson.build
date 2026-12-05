@@ -118,17 +118,20 @@ install_subdir('data/icons', install_dir: get_option('datadir'))
 install_data('scripts/obwl-snip', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 install_data('data/applications/org.obwl.Settings.desktop',
   install_dir: get_option('datadir') / 'applications')
-install_data(
-  'data/dbus/org.obwl.Panel.service',
-  'data/dbus/org.obwl.Launcher.service',
-  'data/dbus/org.obwl.Wallpaper.service',
-  'data/dbus/org.obwl.Notify.service',
-  install_dir: get_option('datadir') / 'dbus-1/services',
-)
+dbus_cfg = {'BINDIR': get_option('prefix') / get_option('bindir')}
+foreach s : ['org.obwl.Panel.service', 'org.obwl.Launcher.service',
+             'org.obwl.Wallpaper.service', 'org.obwl.Notify.service']
+  configure_file(
+    input: 'data/dbus/' + s + '.in',
+    output: s,
+    configuration: dbus_cfg,
+    install_dir: get_option('datadir') / 'dbus-1/services',
+  )
+endforeach
 # display managers only scan /usr/share so the session lands there whatever the prefix
 configure_file(
   input: 'packaging/obwl.desktop.in',
   output: 'obwl.desktop',
-  configuration: {'BINDIR': get_option('prefix') / get_option('bindir')},
+  configuration: dbus_cfg,
   install_dir: '/usr/share/wayland-sessions',
 )
