@@ -59,9 +59,9 @@ static void write_button(const char *dir, const char *name, const char *glyph, c
 
 static void write_button_svgs(const char *theme_dir, const char *color) {
     write_button(theme_dir, "close", "<path d='M8.5 8.5 L15.5 15.5 M15.5 8.5 L8.5 15.5'/>", color);
-    write_button(theme_dir, "max", "<rect x='8.5' y='8.5' width='7' height='7' rx='1.5'/>", color);
+    write_button(theme_dir, "max", "<rect x='9' y='9' width='6' height='6' rx='1.2'/>", color);
     write_button(theme_dir, "max_toggled",
-        "<rect x='10' y='7.5' width='6.5' height='6.5' rx='1.5'/><path d='M7.5 10 V15 A1.5 1.5 0 0 0 9 16.5 H14'/>", color);
+        "<rect x='10' y='8' width='5.5' height='5.5' rx='1.1'/><path d='M8 10.5 V14.8 A1.2 1.2 0 0 0 9.2 16 H13.5'/>", color);
     write_button(theme_dir, "iconify", "<path d='M8.5 12 L15.5 12'/>", color);
 }
 
@@ -197,7 +197,8 @@ void generate_labwc_theme(void) {
     g_file_get_contents(rc_path, &rc, NULL, NULL);
     if (rc) {
         GString *out = g_string_new(rc);
-        char *p = strstr(out->str, "<name>");
+        char *t = strstr(out->str, "<theme>");
+        char *p = t ? strstr(t, "<name>") : NULL;
         if (p) {
             char *e = strstr(p, "</name>");
             if (e) {
@@ -273,7 +274,13 @@ static bool theme_exists(const char *name) {
 
 // gtk3 ignores color-scheme so flip to the themes -dark sibling when it ships one
 static char *theme_for_style(GSettings *gs, bool dark) {
-    char *cur = g_settings_get_string(gs, "gtk-theme");
+    char *cur = NULL;
+    g_object_get(gtk_settings_get_default(), "gtk-theme-name", &cur, NULL);
+    if (!cur || !*cur) {
+        g_free(cur);
+        cur = gs ? g_settings_get_string(gs, "gtk-theme") : NULL;
+    }
+    if (!cur || !*cur) { g_free(cur); return NULL; }
     char *base = g_str_has_suffix(cur, "-dark") ? g_strndup(cur, strlen(cur) - 5) : g_strdup(cur);
     char *want = dark ? g_strconcat(base, "-dark", NULL) : g_strdup(base);
     g_free(base);
@@ -330,7 +337,14 @@ void set_dark_style(bool dark) {
         g_key_file_free(kf);
         g_free(path);
     }
-    g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", false, NULL);
+#if GTK_CHECK_VERSION(4, 20, 0)
+    g_object_set(gtk_settings_get_default(), "gtk-interface-color-scheme",
+        dark ? GTK_INTERFACE_COLOR_SCHEME_DARK : GTK_INTERFACE_COLOR_SCHEME_DEFAULT, NULL);
+#else
+    g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", dark, NULL);
+#endif
+    if (theme)
+        g_object_set(gtk_settings_get_default(), "gtk-theme-name", theme, NULL);
     g_free(theme);
     sync_foot(dark);
     g_timeout_add_once(400, (GSourceOnceFunc)generate_labwc_theme, NULL);
