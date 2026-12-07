@@ -253,18 +253,10 @@ static void on_picker_toggled(GtkButton *btn, gpointer reveal) {
     gtk_button_set_icon_name(btn, show ? "pan-down-symbolic" : "pan-end-symbolic");
 }
 
-// icon column then slider then percent then the device picker
-static GtkWidget *make_volume_row(const char *icon_name, const char *mute_icon,
+static void make_controls(const char *icon_name, const char *mute_icon,
     GtkWidget **slider_out, GtkWidget **lbl_out, GtkWidget **mute_out,
-    GCallback slider_cb, GCallback mute_cb, gpointer data, GtkWidget *picker)
+    GCallback slider_cb, GCallback mute_cb, gpointer data)
 {
-    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    // 5 + half a 34px button centers the icon on the wifi icon column
-    gtk_widget_set_margin_start(row, 5);
-    gtk_widget_set_margin_end(row, 8);
-    gtk_widget_set_margin_top(row, 4);
-    gtk_widget_set_margin_bottom(row, 4);
-
     GtkWidget *mute = gtk_button_new_from_icon_name(icon_name);
     gtk_widget_add_css_class(mute, "flat");
     gtk_widget_add_css_class(mute, "circular");
@@ -272,18 +264,32 @@ static GtkWidget *make_volume_row(const char *icon_name, const char *mute_icon,
     g_object_set_data_full(G_OBJECT(mute), "icon-on", g_strdup(icon_name), g_free);
     g_object_set_data_full(G_OBJECT(mute), "icon-off", g_strdup(mute_icon), g_free);
     g_signal_connect(mute, "clicked", mute_cb, data);
-    gtk_box_append(GTK_BOX(row), mute);
 
     GtkWidget *sl = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 150, 1);
     gtk_scale_set_draw_value(GTK_SCALE(sl), false);
     gtk_widget_set_hexpand(sl, true);
     g_signal_connect(sl, "value-changed", slider_cb, data);
-    gtk_box_append(GTK_BOX(row), sl);
 
     GtkWidget *lbl = gtk_label_new("--");
     gtk_widget_set_size_request(lbl, 38, -1);
     gtk_label_set_xalign(GTK_LABEL(lbl), 1);
     gtk_widget_add_css_class(lbl, "dim-label");
+
+    *slider_out = sl;
+    *lbl_out    = lbl;
+    *mute_out   = mute;
+}
+
+// icon column then slider then percent then the device picker
+static GtkWidget *pack_row(GtkWidget *mute, GtkWidget *sl, GtkWidget *lbl, GtkWidget *picker) {
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    // 5 + half a 34px button centers the icon on the wifi icon column
+    gtk_widget_set_margin_start(row, 5);
+    gtk_widget_set_margin_end(row, 8);
+    gtk_widget_set_margin_top(row, 4);
+    gtk_widget_set_margin_bottom(row, 4);
+    gtk_box_append(GTK_BOX(row), mute);
+    gtk_box_append(GTK_BOX(row), sl);
     gtk_box_append(GTK_BOX(row), lbl);
 
     GtkWidget *reveal = gtk_revealer_new();
@@ -304,30 +310,23 @@ static GtkWidget *make_volume_row(const char *icon_name, const char *mute_icon,
     GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_box_append(GTK_BOX(col), row);
     gtk_box_append(GTK_BOX(col), reveal);
-
-    *slider_out = sl;
-    *lbl_out    = lbl;
-    *mute_out   = mute;
     return col;
 }
 
 AudioPanel *audio_panel_new(void) {
     AudioPanel *p = g_new0(AudioPanel, 1);
-    p->root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 
     p->out_device_dd = gtk_drop_down_new(NULL, NULL);
     g_signal_connect(p->out_device_dd, "notify::selected", G_CALLBACK(on_sink_changed), p);
-    gtk_box_append(GTK_BOX(p->root), make_volume_row(
-        "audio-volume-high-symbolic", "audio-volume-muted-symbolic",
+    make_controls("audio-volume-high-symbolic", "audio-volume-muted-symbolic",
         &p->out_vol_slider, &p->out_vol_lbl, &p->out_mute_btn,
-        G_CALLBACK(on_out_vol_changed), G_CALLBACK(on_out_mute), p, p->out_device_dd));
+        G_CALLBACK(on_out_vol_changed), G_CALLBACK(on_out_mute), p);
 
     p->in_device_dd = gtk_drop_down_new(NULL, NULL);
     g_signal_connect(p->in_device_dd, "notify::selected", G_CALLBACK(on_source_changed), p);
-    gtk_box_append(GTK_BOX(p->root), make_volume_row(
-        "microphone-sensitivity-high-symbolic", "microphone-sensitivity-muted-symbolic",
+    make_controls("microphone-sensitivity-high-symbolic", "microphone-sensitivity-muted-symbolic",
         &p->in_vol_slider, &p->in_vol_lbl, &p->in_mute_btn,
-        G_CALLBACK(on_in_vol_changed), G_CALLBACK(on_in_mute), p, p->in_device_dd));
+        G_CALLBACK(on_in_vol_changed), G_CALLBACK(on_in_mute), p);
 
     p->updating = true;
     populate_device_dropdown(GTK_DROP_DOWN(p->out_device_dd), false);
@@ -341,7 +340,19 @@ AudioPanel *audio_panel_new(void) {
     return p;
 }
 
-GtkWidget *audio_panel_get_widget(AudioPanel *p) { return p->root; }
+GtkWidget *audio_panel_get_widget(AudioPanel *p) {
+    if (!p->root) {
+        p->root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_box_append(GTK_BOX(p->root), pack_row(p->out_mute_btn, p->out_vol_slider, p->out_vol_lbl, p->out_device_dd));
+        gtk_box_append(GTK_BOX(p->root), pack_row(p->in_mute_btn, p->in_vol_slider, p->in_vol_lbl, p->in_device_dd));
+    }
+    return p->root;
+}
+
+void audio_panel_controls(AudioPanel *p, bool input, AudioControls *c) {
+    *c = input ? (AudioControls){p->in_mute_btn, p->in_vol_slider, p->in_vol_lbl, p->in_device_dd}
+               : (AudioControls){p->out_mute_btn, p->out_vol_slider, p->out_vol_lbl, p->out_device_dd};
+}
 
 void audio_panel_free(AudioPanel *p) {
     if (p->cancel) {

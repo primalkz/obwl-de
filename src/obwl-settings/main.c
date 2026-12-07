@@ -14,6 +14,7 @@
 #include "theme-gen.h"
 #include "wifi.h"
 #include "bluetooth.h"
+#include "audio.h"
 
 /* settings: native GTK4 widgets with Adw classes. changes apply live over
  * DBus or by writing the file then labwc -r.
@@ -442,6 +443,8 @@ static const struct { const char *tag; const char *anchor; } RC_TAG_ANCHORS[] = 
     {"naturalScroll",      "<device category=\"touchpad\">"},
     {"tap",                "<device category=\"touchpad\">"},
     {"disableWhileTyping", "<device category=\"touchpad\">"},
+    {"names",              "<desktops>"},
+    {"animations",         "<core>"},
 };
 
 // set a tag in rc.xml, inserting it next to its anchor if the config is too
@@ -474,23 +477,13 @@ static void rc_xml_set_tag(const char *tag, const char *value) {
         for (guint i = 0; i < G_N_ELEMENTS(RC_TAG_ANCHORS); i++)
             if (strcmp(RC_TAG_ANCHORS[i].tag, tag) == 0)
                 { anchor = RC_TAG_ANCHORS[i].anchor; break; }
-        char snippet[160];
-        if (anchor) {
-            char *at = strstr(out->str, anchor);
-            if (at) {
-                snprintf(snippet, sizeof(snippet),
-                    "\n    <%s>%s</%s>", tag, value, tag);
-                g_string_insert(out, (at + strlen(anchor)) - out->str, snippet);
-                changed = true;
-            }
-        } else {
-            char *at = strstr(out->str, "</labwc_config>");
-            if (at) {
-                snprintf(snippet, sizeof(snippet),
-                    "  <%s>%s</%s>\n", tag, value, tag);
-                g_string_insert(out, at - out->str, snippet);
-                changed = true;
-            }
+        char *at = strstr(out->str, anchor ? anchor : "</labwc_config>");
+        if (at) {
+            char *snippet = anchor ? g_strdup_printf("\n    <%s>%s</%s>", tag, value, tag)
+                                   : g_strdup_printf("  <%s>%s</%s>\n", tag, value, tag);
+            g_string_insert(out, (anchor ? at + strlen(anchor) : at) - out->str, snippet);
+            g_free(snippet);
+            changed = true;
         }
     }
     if (changed) {
@@ -500,11 +493,69 @@ static void rc_xml_set_tag(const char *tag, const char *value) {
     g_string_free(out, true);
 }
 
+static GtkWidget *g_ws_names;
+static GPtrArray *g_ws_entries;
+static guint g_ws_names_timer;
+
+static gboolean save_ws_names(gpointer data) {
+    g_ws_names_timer = 0;
+    GString *xml = g_string_new("\n");
+    for (guint i = 0; i < g_ws_entries->len; i++) {
+        char *name = g_markup_escape_text(gtk_editable_get_text(g_ws_entries->pdata[i]), -1);
+        g_string_append_printf(xml, "      <name>%s</name>\n", name);
+        g_free(name);
+    }
+    g_string_append(xml, "    ");
+    rc_xml_set_tag("names", xml->str);
+    g_string_free(xml, true);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_ws_name_changed(GtkEditable *e, gpointer d) {
+    if (g_ws_names_timer) g_source_remove(g_ws_names_timer);
+    g_ws_names_timer = g_timeout_add(600, save_ws_names, NULL);
+}
+
+static void ws_name_text(GMarkupParseContext *c, const char *text, gsize len, gpointer names, GError **err) {
+    if (g_strcmp0(g_markup_parse_context_get_element(c), "name") == 0)
+        g_ptr_array_add(names, g_strndup(text, len));
+}
+
+static void fill_ws_names(int n) {
+    static const GMarkupParser parser = { .text = ws_name_text };
+    char *inner = rc_xml_get_tag("names", "");
+    char *doc = g_strdup_printf("<names>%s</names>", inner);
+    GPtrArray *names = g_ptr_array_new_with_free_func(g_free);
+    GMarkupParseContext *ctx = g_markup_parse_context_new(&parser, 0, names, NULL);
+    g_markup_parse_context_parse(ctx, doc, -1, NULL);
+    g_markup_parse_context_free(ctx);
+
+    gtk_list_box_remove_all(GTK_LIST_BOX(g_ws_names));
+    g_ptr_array_set_size(g_ws_entries, 0);
+    for (int i = 0; i < n; i++) {
+        char *fallback = g_strdup_printf("%d", i + 1);
+        GtkWidget *entry = gtk_entry_new();
+        gtk_editable_set_text(GTK_EDITABLE(entry), i < (int)names->len ? names->pdata[i] : fallback);
+        gtk_widget_set_valign(entry, GTK_ALIGN_CENTER);
+        g_signal_connect(entry, "changed", G_CALLBACK(on_ws_name_changed), NULL);
+        g_ptr_array_add(g_ws_entries, entry);
+        char *label = g_strdup_printf("Workspace %d", i + 1);
+        group_add(g_ws_names, srow(label, NULL, entry, 16));
+        g_free(label);
+        g_free(fallback);
+    }
+    g_ptr_array_unref(names);
+    g_free(doc);
+    g_free(inner);
+}
+
 static void on_ws_count_changed(GtkSpinButton *s, gpointer d) {
     (void)d;
     char buf[8];
     snprintf(buf, sizeof(buf), "%d", (int)gtk_spin_button_get_value(s));
     rc_xml_set_tag("number", buf);
+    fill_ws_names(gtk_spin_button_get_value_as_int(s));
+    save_ws_names(NULL);
 }
 
 static void on_follow_mouse_toggle(GtkSwitch *sw, GParamSpec *p, gpointer d) {
@@ -738,6 +789,10 @@ static GtkWidget *dark_switch(void) {
     return sw;
 }
 
+static void on_animations_changed(GtkDropDown *dd, GParamSpec *p, gpointer modes) {
+    rc_xml_set_tag("animations", ((const char **)modes)[gtk_drop_down_get_selected(dd)]);
+}
+
 static GtkWidget *build_appearance_page(void) {
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_margin_start(page, 24);
@@ -931,6 +986,16 @@ static GtkWidget *build_appearance_page(void) {
              "Apps draw own titlebars - all 4 corners round on GTK4, Chrome, Electron apps",
              csd_sw, 16));
 
+    static const char *anim_modes[] = {"scale", "fade", "no", NULL};
+    static const char *anim_names[] = {"Scale", "Fade", "Off", NULL};
+    char *anim = rc_xml_get_tag("animations", "scale");
+    GtkWidget *anim_dd = dd_new_strings(anim_names);
+    for (guint i = 0; anim_modes[i]; i++)
+        if (strcmp(anim, anim_modes[i]) == 0) gtk_drop_down_set_selected(GTK_DROP_DOWN(anim_dd), i);
+    g_free(anim);
+    g_signal_connect(anim_dd, "notify::selected", G_CALLBACK(on_animations_changed), (gpointer)anim_modes);
+    group_add(wd_group, srow("Window Animations", "How windows open, minimize, maximize and close", anim_dd, 16));
+
     gtk_box_append(GTK_BOX(page), wd_group);
 
     return page;
@@ -1080,16 +1145,17 @@ static GtkWidget *build_fonts_page(void) {
         "Used in menus, labels, and all UI text",
         font_btn, 16));
 
-    GtkWidget *mono_info = gtk_label_new(
-        "Set via fontconfig - edit\n"
-        "~/.config/fontconfig/conf.d/99-obwl-rendering.conf");
-    gtk_label_set_justify(GTK_LABEL(mono_info), GTK_JUSTIFY_LEFT);
-    gtk_label_set_wrap(GTK_LABEL(mono_info), true);
-    gtk_widget_add_css_class(mono_info, "caption");
+    char *mono = NULL;
+    g_spawn_command_line_sync("fc-match -f '%{family[0]}' monospace", &mono, NULL, NULL, NULL);
+    if (mono) g_strstrip(mono);
+    GtkWidget *mono_info = gtk_label_new(mono && *mono ? mono : "System default");
+    g_free(mono);
     gtk_widget_add_css_class(mono_info, "dim-label");
-    gtk_widget_set_halign(mono_info, GTK_ALIGN_START);
-    gtk_widget_set_size_request(mono_info, 200, -1);
-    group_add(fam_group, srow("Monospace Font", NULL, mono_info, 16));
+    gtk_widget_set_halign(mono_info, GTK_ALIGN_END);
+    gtk_widget_set_tooltip_text(mono_info,
+        "Configured via ~/.config/fontconfig/conf.d/99-obwl-rendering.conf");
+    group_add(fam_group, srow("Monospace Font",
+        "Used in terminals and code · set via fontconfig", mono_info, 16));
 
     gtk_box_append(GTK_BOX(page), fam_group);
 
@@ -1332,14 +1398,28 @@ static void on_panel_edge_changed(GtkDropDown *dd, GParamSpec *p, gpointer data)
     broadcast("panel");
 }
 
+static int panel_size_at(int idx) {
+    toml_table_t *cfg = config_load(config_path("panel.toml"));
+    toml_array_t *arr = config_array(cfg, "panels");
+    toml_table_t *p = arr ? toml_table_at(arr, idx) : config_table(cfg, "panel");
+    int sz = (int)config_int(p, "size", 32);
+    config_free(cfg);
+    return sz;
+}
+
 static void on_panel_preset_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
     (void)p;
     PanelEditCtx *ctx = data;
     const char *v[] = {"mac", "windows", "custom", "dock"};
     guint s = gtk_drop_down_get_selected(dd);
     if (s >= G_N_ELEMENTS(v)) return;
-    write_panels_str(ctx->idx, "preset", v[s]);
+    int idx = ctx->idx;
+    GtkWidget *ui = ctx->panels_ui;
+    write_panels_str(idx, "preset", v[s]);
+    bool bumped = strcmp(v[s], "dock") == 0 && panel_size_at(idx) < 56;
+    if (bumped) write_panels_int(idx, "size", 72);
     broadcast("panel");
+    if (bumped) rebuild_panels_ui(ui);
 }
 
 static void on_panel_mode_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
@@ -1348,8 +1428,14 @@ static void on_panel_mode_changed(GtkDropDown *dd, GParamSpec *p, gpointer data)
     const char *v[] = {"panel", "dock"};
     guint s = gtk_drop_down_get_selected(dd);
     if (s >= 2) return;
-    write_panels_str(ctx->idx, "mode", v[s]);
+    int idx = ctx->idx;
+    GtkWidget *ui = ctx->panels_ui;
+    write_panels_str(idx, "mode", v[s]);
+    int sz = panel_size_at(idx);
+    int new_sz = (s == 1 && sz < 56) ? 72 : (s == 0 && sz >= 56) ? 32 : 0;
+    if (new_sz) write_panels_int(idx, "size", new_sz);
     broadcast("panel");
+    if (new_sz) rebuild_panels_ui(ui);
 }
 
 static void on_panel_size_changed(GtkSpinButton *spin, gpointer data) {
@@ -1759,6 +1845,12 @@ static GtkWidget *build_desktop_page(void) {
         ws_spin, 16));
 
     gtk_box_append(GTK_BOX(page), g1);
+
+    gtk_box_append(GTK_BOX(page), section_header("Workspace Names"));
+    g_ws_names = make_group();
+    g_ws_entries = g_ptr_array_new();
+    fill_ws_names(gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(ws_spin)));
+    gtk_box_append(GTK_BOX(page), g_ws_names);
 
     gtk_box_append(GTK_BOX(page), section_header("Window Behaviour"));
     GtkWidget *g2 = make_group();
@@ -2362,6 +2454,39 @@ static GtkWidget *build_bluetooth_page(void) {
     return page;
 }
 
+static GtkWidget *build_sound_page(void) {
+    GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_margin_start(page, 24);
+    gtk_widget_set_margin_end(page, 24);
+    gtk_widget_set_margin_top(page, 20);
+    gtk_widget_set_margin_bottom(page, 20);
+
+    GtkWidget *title = gtk_label_new("Sound");
+    gtk_widget_add_css_class(title, "title-2");
+    gtk_widget_set_halign(title, GTK_ALIGN_START);
+    gtk_widget_set_margin_bottom(title, 16);
+    gtk_box_append(GTK_BOX(page), title);
+
+    AudioPanel *audio = audio_panel_new();
+    const char *sections[] = {"Output", "Input"};
+    for (int i = 0; i < 2; i++) {
+        AudioControls c;
+        audio_panel_controls(audio, i, &c);
+        gtk_box_append(GTK_BOX(page), section_header(sections[i]));
+        GtkWidget *g = make_group();
+        gtk_widget_set_size_request(c.device, 260, -1);
+        group_add(g, srow("Device", NULL, c.device, 16));
+        GtkWidget *vol = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        gtk_widget_set_size_request(c.slider, 220, -1);
+        gtk_box_append(GTK_BOX(vol), c.mute);
+        gtk_box_append(GTK_BOX(vol), c.slider);
+        gtk_box_append(GTK_BOX(vol), c.percent);
+        group_add(g, srow("Volume", NULL, vol, 16));
+        gtk_box_append(GTK_BOX(page), g);
+    }
+    return page;
+}
+
 // wlr-randr instead of binding wlr-output-management. calls are one shot and
 // the output name has no shell metacharacters so async spawn without a shell
 // is safe
@@ -2868,6 +2993,7 @@ static const NavItem NAV[] = {
     {"Home",       "go-home-symbolic",          "home"},
     {"Wi-Fi",      "network-wireless-symbolic", "network"},
     {"Bluetooth",  "bluetooth-active-symbolic", "bluetooth"},
+    {"Sound",      "audio-volume-high-symbolic", "sound"},
     {"Appearance", "preferences-desktop-appearance-symbolic", "appearance"},
     {"Fonts",      "font-x-generic-symbolic", "fonts"},
     {"Panel",      "view-dual-symbolic", "panel"},
@@ -2888,6 +3014,7 @@ static GtkWidget *(*page_builder(const char *name))(void) {
     static const struct { const char *name; GtkWidget *(*build)(void); } pages[] = {
         {"home", build_home_page}, {"appearance", build_appearance_page},
         {"network", build_network_page}, {"bluetooth", build_bluetooth_page},
+        {"sound", build_sound_page},
         {"displays", build_displays_page}, {"fonts", build_fonts_page},
         {"panel", build_panel_page}, {"desktop", build_desktop_page},
         {"menu", build_menu_page}, {"input", build_input_page},
