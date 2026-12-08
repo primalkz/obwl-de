@@ -144,6 +144,7 @@ static void on_click(GtkGestureClick *g, int n_press, double x, double y,
 
     if (btn == GDK_BUTTON_SECONDARY) {
         GtkWidget *widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(g));
+        gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
         deselect_all();
         item->selected = true;
         gtk_widget_add_css_class(item->box, "selected");
@@ -153,6 +154,7 @@ static void on_click(GtkGestureClick *g, int n_press, double x, double y,
 
     if (btn != GDK_BUTTON_PRIMARY) return;
 
+    gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
     if (n_press == 1) {
         deselect_all();
         item->selected = true;
@@ -175,6 +177,26 @@ static void on_bg_secondary_click(GtkGestureClick *g, int n,
     (void)n; (void)data;
     deselect_all();
     desktop_menu_show(g_desk, x, y);
+}
+
+static GdkContentProvider *on_drag_prepare(GtkDragSource *src,
+    double x, double y, gpointer data)
+{
+    (void)src; (void)x; (void)y;
+    DesktopItem *item = data;
+    GFile *file = g_file_new_for_uri(item->uri);
+    GdkFileList *list = gdk_file_list_new_from_array(&file, 1);
+    GdkContentProvider *prov = gdk_content_provider_new_typed(GDK_TYPE_FILE_LIST, list);
+    g_boxed_free(GDK_TYPE_FILE_LIST, list);
+    g_object_unref(file);
+    return prov;
+}
+
+static void on_drag_begin(GtkDragSource *src, GdkDrag *drag, gpointer data) {
+    DesktopItem *item = data;
+    GdkPaintable *paint = gtk_widget_paintable_new(item->box);
+    gtk_drag_source_set_icon(src, paint, 0, 0);
+    g_object_unref(paint);
 }
 
 static GtkWidget *make_icon_widget(DesktopItem *item) {
@@ -239,6 +261,12 @@ static GtkWidget *make_icon_widget(DesktopItem *item) {
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 0);
     g_signal_connect(click, "pressed", G_CALLBACK(on_click), item);
     gtk_widget_add_controller(box, GTK_EVENT_CONTROLLER(click));
+
+    GtkDragSource *drag = gtk_drag_source_new();
+    gtk_drag_source_set_actions(drag, GDK_ACTION_COPY | GDK_ACTION_MOVE | GDK_ACTION_LINK);
+    g_signal_connect(drag, "prepare", G_CALLBACK(on_drag_prepare), item);
+    g_signal_connect(drag, "drag-begin", G_CALLBACK(on_drag_begin), item);
+    gtk_widget_add_controller(box, GTK_EVENT_CONTROLLER(drag));
 
     return box;
 }

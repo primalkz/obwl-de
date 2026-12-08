@@ -136,9 +136,11 @@ static void on_open_action(GSimpleAction *action, GVariant *param, gpointer data
 static void on_copypath_action(GSimpleAction *action, GVariant *param, gpointer data) {
     (void)action; (void)data;
     const char *uri = g_variant_get_string(param, NULL);
+    char *path = g_filename_from_uri(uri, NULL, NULL);
     GdkDisplay *dpy = gdk_display_get_default();
     GdkClipboard *clip = gdk_display_get_clipboard(dpy);
-    gdk_clipboard_set_text(clip, uri);
+    gdk_clipboard_set_text(clip, path ? path : uri);
+    g_free(path);
 }
 
 static void on_trash_action(GSimpleAction *action, GVariant *param, gpointer data) {
@@ -277,7 +279,7 @@ static GMenu *build_desktop_menu(void) {
 
     GMenu *tools_sec = g_menu_new();
     menu_add_spawn(tools_sec, "Terminal", "utilities-terminal-symbolic", "sh -c \"exec $(command -v foot alacritty kitty xterm | head -n1)\"");
-    menu_add_spawn(tools_sec, "Files", "system-file-manager-symbolic", "sh -c \"thunar || nautilus || pcmanfm\"");
+    menu_add_spawn(tools_sec, "Files", "system-file-manager-symbolic", "sh -c \"exec $(command -v thunar nautilus pcmanfm | head -n1)\"");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(tools_sec));
     g_object_unref(tools_sec);
 

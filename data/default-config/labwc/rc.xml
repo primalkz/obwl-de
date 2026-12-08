@@ -136,7 +136,7 @@
     </keybind>
     <keybind key="W-e">
       <action name="Execute">
-        <command>sh -c "thunar || nautilus || pcmanfm"</command>
+        <command>sh -c "exec $(command -v thunar nautilus pcmanfm | head -n1)"</command>
       </action>
     </keybind>
     <keybind key="W-i">
@@ -255,17 +255,7 @@
       <mousebind button="Middle" action="Press" />
       <mousebind button="Middle" action="Click" />
     </context>
-    <context name="TitleBar">
-      <mousebind button="Left" action="Press">
-        <action name="Focus" />
-        <action name="Raise" />
-      </mousebind>
-      <mousebind button="Left" action="Drag">
-        <action name="Move" />
-      </mousebind>
-      <mousebind button="Left" action="DoubleClick">
-        <action name="ToggleMaximize" />
-      </mousebind>
+    <context name="Title">
       <mousebind button="Right" action="Click">
         <action name="ShowMenu" menu="client-menu" atCursor="no" />
       </mousebind>
