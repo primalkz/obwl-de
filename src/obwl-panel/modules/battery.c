@@ -203,6 +203,7 @@ static GtkWidget *battery_build(GtkOrientation orient, toml_table_t *opts) {
         gtk_box_append(GTK_BOX(d->box), d->label);
 
     gtk_widget_add_css_class(d->box, "panel-battery");
+    gtk_widget_set_visible(d->box, false);
 
     GtkGesture *click = gtk_gesture_click_new();
     g_signal_connect(click, "released", G_CALLBACK(on_click), NULL);

@@ -356,11 +356,21 @@ static void on_expand_clicked(GtkButton *btn, gpointer data) {
     set_scanning(p, will_show);
 }
 
+static void bt_set_unavailable(BluetoothPanel *p) {
+    gtk_label_set_text(GTK_LABEL(p->status_lbl), "Unavailable");
+    gtk_widget_set_sensitive(p->sw, false);
+    gtk_widget_set_sensitive(p->expand_btn, false);
+}
+
 static void on_managed_objects_for_init(GObject *src, GAsyncResult *res, gpointer data) {
     BluetoothPanel *p = data;
     GError *err = NULL;
     GVariant *result = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
-    if (err || !result) { if (err) g_error_free(err); return; }
+    if (err || !result) {
+        if (err) g_error_free(err);
+        bt_set_unavailable(p);
+        return;
+    }
 
     GVariant *objects;
     g_variant_get(result, "(@a{oa{sa{sv}}})", &objects);
@@ -384,6 +394,8 @@ static void on_managed_objects_for_init(GObject *src, GAsyncResult *res, gpointe
     }
     g_variant_unref(objects);
     g_variant_unref(result);
+    if (!p->adapter_path)
+        bt_set_unavailable(p);
 
     p->prop_sub = g_dbus_connection_signal_subscribe(p->bus,
         BLUEZ_BUS, "org.freedesktop.DBus.Properties", "PropertiesChanged",
@@ -468,7 +480,10 @@ BluetoothPanel *bluetooth_panel_new(void) {
     GError *err = NULL;
     p->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &err);
     if (!err) init_adapter(p);
-    else g_error_free(err);
+    else {
+        g_error_free(err);
+        bt_set_unavailable(p);
+    }
 
     return p;
 }

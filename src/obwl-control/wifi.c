@@ -438,11 +438,21 @@ static void on_toggle_expanded(GtkButton *btn, gpointer data) {
     }
 }
 
+static void wifi_set_unavailable(WifiPanel *p) {
+    gtk_label_set_text(GTK_LABEL(p->status_lbl), "Unavailable");
+    gtk_widget_set_sensitive(p->sw, false);
+    gtk_widget_set_sensitive(p->expand_btn, false);
+}
+
 static void on_client_ready(GObject *src, GAsyncResult *res, gpointer data) {
     WifiPanel *p = data;
     GError *err = NULL;
     p->client = nm_client_new_finish(res, &err);
-    if (err) { g_error_free(err); return; }
+    if (err) {
+        g_error_free(err);
+        wifi_set_unavailable(p);
+        return;
+    }
 
     const GPtrArray *devs = nm_client_get_devices(p->client);
     for (guint i = 0; i < devs->len && !p->device; i++) {
@@ -451,7 +461,10 @@ static void on_client_ready(GObject *src, GAsyncResult *res, gpointer data) {
             p->device = NM_DEVICE_WIFI(d);
     }
 
-    if (!p->device) return;
+    if (!p->device) {
+        wifi_set_unavailable(p);
+        return;
+    }
 
     bool wifi_enabled = nm_client_wireless_get_enabled(p->client);
     gtk_switch_set_active(GTK_SWITCH(p->sw), wifi_enabled);

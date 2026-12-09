@@ -39,12 +39,15 @@ static const char PANEL_CSS_FALLBACK[] =
     "window.panel.bottom { border-bottom: none; border-top: 1px solid alpha(@theme_fg_color, 0.10); }"
     "window.panel.left { border-bottom: none; border-right: 1px solid alpha(@theme_fg_color, 0.10); }"
     "window.panel.right { border-bottom: none; border-left: 1px solid alpha(@theme_fg_color, 0.10); }"
-    "window.panel.dock {"
-    "  background-color: alpha(@theme_bg_color, 0.88);"
+    "window.panel.dock, window.panel.dock.background, window.panel.dock.csd {"
+    "  background: none; border: none; box-shadow: none;"
+    "}"
+    "window.panel.dock > .panel-main {"
+    "  background-color: alpha(@theme_bg_color, 0.90);"
     "  border-radius: 18px;"
     "  border: 1px solid alpha(@theme_fg_color, 0.10);"
-    "  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.40),"
-    "              0 2px 6px rgba(0, 0, 0, 0.24);"
+    "  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);"
+    "  margin: 4px;"
     "}"
     ".panel-box { padding: 0 4px; }"
     ".panel-module button {"
@@ -166,7 +169,7 @@ static void on_panel_rclick(GtkGestureClick *g, int n,
 
 /* a negative margin pushes the surface past the screen edge so a strip stays
  * visible as the hot zone. revealing just restores the normal margin */
-#define AUTOHIDE_PEEK_PX   3
+#define AUTOHIDE_PEEK_PX   1
 #define AUTOHIDE_DELAY_MS  800
 
 static GtkLayerShellEdge layer_edge_for(ObwlEdge e) {
@@ -266,15 +269,12 @@ static void load_css(GtkWindow *win) {
     const char *css_path = config_path("panel.css");
     GtkCssProvider *css = gtk_css_provider_new();
 
-    GError *err = NULL;
-    GFile *f = g_file_new_for_path(css_path);
-    gtk_css_provider_load_from_file(css, f);
-    g_object_unref(f);
-    if (err) {
-        log_debug("panel.css not loaded (%s), using fallback", err->message);
-        g_error_free(err);
-        g_object_unref(css);
-        css = gtk_css_provider_new();
+    if (g_file_test(css_path, G_FILE_TEST_EXISTS)) {
+        GFile *f = g_file_new_for_path(css_path);
+        gtk_css_provider_load_from_file(css, f);
+        g_object_unref(f);
+    } else {
+        log_debug("panel.css missing, using fallback");
         gtk_css_provider_load_from_string(css, PANEL_CSS_FALLBACK);
     }
 
@@ -424,11 +424,14 @@ int panel_window_thickness(GtkWidget *child) {
     return p ? p->size - (p->dock_mode ? 8 : 0) : 0;
 }
 
-// largest standard icon size that fits the panel minus about 16px of padding
+// largest standard icon size that fits the panel minus padding
 int panel_icon_size(GtkWidget *child, int want) {
     static const int sizes[] = {48, 32, 24, 22, 16};
-    int fit = panel_window_thickness(child) - 16;
-    for (int i = 0; fit > 0 && want > fit && i < 5; i++)
+    GtkWidget *win = gtk_widget_get_ancestor(child, GTK_TYPE_WINDOW);
+    PanelWindow *p = win ? g_object_get_data(G_OBJECT(win), "panel-window") : NULL;
+    int fit = panel_window_thickness(child) - (p && p->dock_mode ? 10 : 16);
+    if (fit <= 0) return sizes[4];
+    for (int i = 0; want > fit && i < 5; i++)
         want = sizes[i];
     return want;
 }
