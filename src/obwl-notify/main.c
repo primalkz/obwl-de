@@ -26,7 +26,7 @@ static const int TOAST_GAP   = 8;
 static const int TOAST_MARGIN = 12;
 
 static const char NOTIFY_CSS[] =
-    "window.toast { background: none; border: none; box-shadow: none; }"
+    "window.toast, window.toast.background, window.toast.csd { background: none; border: none; box-shadow: none; }"
     ".toast-card {"
     "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
     "  color: @theme_fg_color;"

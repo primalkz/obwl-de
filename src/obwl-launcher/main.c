@@ -451,7 +451,7 @@ static void on_launcher_focus_change(GtkWindow *win, GParamSpec *p, gpointer dat
 
 static void build_launcher_window(GtkApplication *app) {
     static const char LAUNCHER_CSS[] =
-        "window.launcher { background: none; border: none; box-shadow: none; }"
+        "window.launcher, window.launcher.background, window.launcher.csd { background: none; border: none; box-shadow: none; }"
         ".launcher-card {"
         "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
         "  border-radius: 16px;"

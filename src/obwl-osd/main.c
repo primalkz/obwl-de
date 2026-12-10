@@ -18,7 +18,7 @@ static guint       g_hide_id = 0;
 
 static const char OSD_CSS[] =
     // the card sits inside a bare window so its shadow is not clipped
-    "window.osd { background: none; border: none; box-shadow: none; outline: none; }"
+    "window.osd, window.osd.background, window.osd.csd { background: none; border: none; box-shadow: none; outline: none; }"
     ".osd-pill {"
     "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
     "  border-radius: 24px;"

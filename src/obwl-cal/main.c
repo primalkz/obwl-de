@@ -9,7 +9,7 @@
 // obwl-cal: calendar overlay toggled over DBus, anchored below the panel
 
 static const char CAL_CSS[] =
-    "window.obwl-cal { background: none; border: none; box-shadow: none; }"
+    "window.obwl-cal, window.obwl-cal.background, window.obwl-cal.csd { background: none; border: none; box-shadow: none; }"
     ".cal-card {"
     "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.07);"
     "  border-radius: 16px;"

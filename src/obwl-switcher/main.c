@@ -68,7 +68,7 @@ static void win_entry_free(gpointer p) {
 
 static const char SWITCHER_CSS[] =
     // some themes frame every window but these are bare canvases
-    "window.obwl-switcher {"
+    "window.obwl-switcher, window.obwl-switcher.background, window.obwl-switcher.csd {"
     "  background: none; border: none; box-shadow: none; outline: none;"
     "}"
     // room for the shadow inside the layer surface

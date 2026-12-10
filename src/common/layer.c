@@ -140,7 +140,7 @@ GtkWindow *layer_overlay_new(GdkDisplay *display, double opacity) {
         css_done = true;
         GtkCssProvider *css = gtk_css_provider_new();
         gtk_css_provider_load_from_string(css,
-            "window.obwl-dim { background: none; border: none; box-shadow: none; }"
+            "window.obwl-dim, window.obwl-dim.background, window.obwl-dim.csd { background: none; border: none; box-shadow: none; }"
             ".dim-overlay { background-color: black; }");
         gtk_style_context_add_provider_for_display(display,
             GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
