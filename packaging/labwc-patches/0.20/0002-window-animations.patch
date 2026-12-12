@@ -1,0 +1,702 @@
+diff --git a/include/animation.h b/include/animation.h
+new file mode 100644
+index 0000000..b4376db
+--- /dev/null
++++ b/include/animation.h
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef LABWC_ANIMATION_H
++#define LABWC_ANIMATION_H
++#include <stdbool.h>
++#include <wlr/util/box.h>
++
++struct view;
++
++bool animation_fade(struct view *view, bool in);
++void animation_geometry(struct view *view, struct wlr_box geo);
++void animation_close(struct view *view);
++
++#endif /* LABWC_ANIMATION_H */
+diff --git a/include/config/rcxml.h b/include/config/rcxml.h
+index 320fbdd..b938552 100644
+--- a/include/config/rcxml.h
++++ b/include/config/rcxml.h
+@@ -68,6 +68,12 @@ struct workspace_config {
+ 	char *name;
+ };
+ 
++enum lab_animations {
++	LAB_ANIMATIONS_NONE = 0,
++	LAB_ANIMATIONS_FADE,
++	LAB_ANIMATIONS_SCALE,
++};
++
+ struct rcxml {
+ 	/* from command line */
+ 	char *config_dir;
+@@ -85,6 +91,7 @@ struct rcxml {
+ 	bool reuse_output_mode;
+ 	uint32_t allowed_interfaces;
+ 	bool xwayland_persistence;
++	enum lab_animations animations;
+ 	bool primary_selection;
+ 	char *prompt_command;
+ 	char *error_command;
+diff --git a/src/animation.c b/src/animation.c
+new file mode 100644
+index 0000000..26d45d2
+--- /dev/null
++++ b/src/animation.c
+@@ -0,0 +1,575 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include "animation.h"
++#include <drm_fourcc.h>
++#include <math.h>
++#include <string.h>
++#include <time.h>
++#include <wlr/render/allocator.h>
++#include <wlr/render/swapchain.h>
++#include <wlr/render/wlr_renderer.h>
++#include <wlr/types/wlr_buffer.h>
++#include <wlr/types/wlr_compositor.h>
++#include <wlr/types/wlr_output.h>
++#include <wlr/types/wlr_scene.h>
++#include <wlr/util/transform.h>
++#include "common/mem.h"
++#include "config/rcxml.h"
++#include "labwc.h"
++#include "output.h"
++#include "ssd.h"
++#include "ssd-internal.h"
++#include "view.h"
++
++#define FADE_MS 160
++#define SCALE_MS 200
++
++enum kind { SHOW, GEOMETRY, CLOSE };
++
++struct rect_color {
++	struct wlr_scene_rect *rect;
++	float color[4];
++	struct wl_listener destroy;
++	struct wl_list link;
++};
++
++struct anim {
++	struct view *view;
++	enum kind kind;
++	bool in, restore, scale;
++	float t;
++	int64_t last_ms;
++	struct wl_list rects;
++	struct wlr_scene_buffer *snap;
++	struct wlr_box from, to;
++	struct wl_event_source *timer;
++	struct wl_listener view_destroy;
++	struct wl_listener commit;
++	struct wl_list link;
++};
++
++struct draw {
++	struct wlr_render_pass *pass;
++	struct wlr_renderer *renderer;
++	struct wlr_box box;
++	float scale;
++	struct wl_array textures;
++};
++
++typedef void (*piece_fn)(struct wlr_scene_node *node, int x, int y, void *data);
++
++static struct wl_list anims = { &anims, &anims };
++static struct view *finishing;
++
++static int64_t
++now_ms(void)
++{
++	struct timespec ts;
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++	return ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++}
++
++static float
++ease(float t)
++{
++	return t * t * (3.0f - 2.0f * t);
++}
++
++static void
++walk(struct wlr_scene_node *node, int x, int y,
++		struct wlr_scene_node *skip, piece_fn fn, void *data)
++{
++	if (!node->enabled || node == skip) {
++		return;
++	}
++	x += node->x;
++	y += node->y;
++	if (node->type == WLR_SCENE_NODE_TREE) {
++		struct wlr_scene_node *child;
++		wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link) {
++			walk(child, x, y, skip, fn, data);
++		}
++	} else {
++		fn(node, x, y, data);
++	}
++}
++
++static void
++walk_view(struct view *view, struct wlr_scene_node *skip,
++		piece_fn fn, void *data)
++{
++	struct wlr_scene_node *child;
++	wl_list_for_each(child, &view->scene_tree->children, link) {
++		walk(child, 0, 0, skip, fn, data);
++	}
++}
++
++static bool
++piece_size(struct wlr_scene_node *node, int *w, int *h)
++{
++	if (node->type == WLR_SCENE_NODE_RECT) {
++		struct wlr_scene_rect *r = wlr_scene_rect_from_node(node);
++		if (r->color[3] <= 0.0f) {
++			return false;
++		}
++		*w = r->width;
++		*h = r->height;
++	} else if (node->type == WLR_SCENE_NODE_BUFFER) {
++		struct wlr_scene_buffer *b = wlr_scene_buffer_from_node(node);
++		struct wlr_texture *tex = b->WLR_PRIVATE.texture;
++		if (!b->buffer && !tex) {
++			return false;
++		}
++		*w = b->dst_width ? b->dst_width : b->buffer ? b->buffer->width : (int)tex->width;
++		*h = b->dst_height ? b->dst_height : b->buffer ? b->buffer->height : (int)tex->height;
++	} else {
++		return false;
++	}
++	return *w > 0 && *h > 0;
++}
++
++static void
++grow(struct wlr_scene_node *node, int x, int y, void *data)
++{
++	struct wlr_box *bb = data;
++	int w, h;
++	if (!piece_size(node, &w, &h)) {
++		return;
++	}
++	if (wlr_box_empty(bb)) {
++		*bb = (struct wlr_box){ x, y, w, h };
++		return;
++	}
++	int x2 = MAX(bb->x + bb->width, x + w), y2 = MAX(bb->y + bb->height, y + h);
++	bb->x = MIN(bb->x, x);
++	bb->y = MIN(bb->y, y);
++	bb->width = x2 - bb->x;
++	bb->height = y2 - bb->y;
++}
++
++static void
++draw_piece(struct wlr_scene_node *node, int x, int y, void *data)
++{
++	struct draw *d = data;
++	int w, h;
++	if (!piece_size(node, &w, &h)) {
++		return;
++	}
++	struct wlr_box dst = {
++		lroundf((x - d->box.x) * d->scale), lroundf((y - d->box.y) * d->scale),
++		lroundf(w * d->scale), lroundf(h * d->scale),
++	};
++	if (node->type == WLR_SCENE_NODE_RECT) {
++		float *c = wlr_scene_rect_from_node(node)->color;
++		wlr_render_pass_add_rect(d->pass, &(struct wlr_render_rect_options){
++			.box = dst, .color = { c[0], c[1], c[2], c[3] },
++		});
++		return;
++	}
++	struct wlr_scene_buffer *b = wlr_scene_buffer_from_node(node);
++	struct wlr_texture *tex = b->buffer
++		? wlr_texture_from_buffer(d->renderer, b->buffer) : b->WLR_PRIVATE.texture;
++	if (!tex) {
++		return;
++	}
++	wlr_render_pass_add_texture(d->pass, &(struct wlr_render_texture_options){
++		.texture = tex, .src_box = b->src_box, .dst_box = dst,
++		.transform = wlr_output_transform_invert(b->transform),
++		.filter_mode = WLR_SCALE_FILTER_BILINEAR,
++	});
++	if (b->buffer) {
++		struct wlr_texture **slot = wl_array_add(&d->textures, sizeof(*slot));
++		*slot = tex;
++	}
++}
++
++static bool
++no_input(struct wlr_scene_buffer *buffer, double *sx, double *sy)
++{
++	return false;
++}
++
++static struct wlr_scene_node *
++shadow_node(struct view *view)
++{
++	return view->ssd && view->ssd->shadow.tree
++		? &view->ssd->shadow.tree->node : NULL;
++}
++
++static struct wlr_scene_buffer *
++snapshot(struct view *view, bool crop, struct wlr_box *out)
++{
++	if (!view->output || !view->output->wlr_output->swapchain) {
++		return NULL;
++	}
++	struct wlr_scene_node *skip = crop ? shadow_node(view) : NULL;
++	struct wlr_box bb = { 0 };
++	if (crop && !view->ssd) {
++		bb = (struct wlr_box){ 0, 0, view->current.width, view->current.height };
++	} else {
++		walk_view(view, skip, grow, &bb);
++	}
++	if (wlr_box_empty(&bb)) {
++		return NULL;
++	}
++	float scale = view->output->wlr_output->scale;
++	struct wlr_drm_format fmt = view->output->wlr_output->swapchain->format;
++	fmt.format = DRM_FORMAT_ARGB8888;
++	int pw = ceilf(bb.width * scale), ph = ceilf(bb.height * scale);
++	struct wlr_buffer *buf = wlr_allocator_create_buffer(server.allocator, pw, ph, &fmt);
++	if (!buf) {
++		return NULL;
++	}
++	struct draw d = { .renderer = server.renderer, .box = bb, .scale = scale };
++	d.pass = wlr_renderer_begin_buffer_pass(d.renderer, buf, NULL);
++	if (!d.pass) {
++		wlr_buffer_drop(buf);
++		return NULL;
++	}
++	wl_array_init(&d.textures);
++	wlr_render_pass_add_rect(d.pass, &(struct wlr_render_rect_options){
++		.box = { 0, 0, pw, ph }, .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
++	});
++	walk_view(view, skip, draw_piece, &d);
++	bool ok = wlr_render_pass_submit(d.pass);
++	struct wlr_texture **tex;
++	wl_array_for_each(tex, &d.textures) {
++		wlr_texture_destroy(*tex);
++	}
++	wl_array_release(&d.textures);
++	if (!ok) {
++		wlr_buffer_drop(buf);
++		return NULL;
++	}
++	struct wlr_scene_node *root = &view->scene_tree->node;
++	struct wlr_scene_buffer *sb = wlr_scene_buffer_create(root->parent, buf);
++	wlr_buffer_drop(buf);
++	sb->point_accepts_input = no_input;
++	wlr_scene_node_place_above(&sb->node, root);
++	*out = (struct wlr_box){ root->x + bb.x, root->y + bb.y, bb.width, bb.height };
++	wlr_scene_node_set_position(&sb->node, out->x, out->y);
++	wlr_scene_buffer_set_dest_size(sb, out->width, out->height);
++	return sb;
++}
++
++static void
++rect_destroyed(struct wl_listener *listener, void *data)
++{
++	struct rect_color *r = wl_container_of(listener, r, destroy);
++	wl_list_remove(&r->destroy.link);
++	wl_list_remove(&r->link);
++	free(r);
++}
++
++static void
++remember_rect(struct wlr_scene_node *node, int x, int y, void *data)
++{
++	struct anim *a = data;
++	if (node->type != WLR_SCENE_NODE_RECT) {
++		return;
++	}
++	struct wlr_scene_rect *rect = wlr_scene_rect_from_node(node);
++	struct rect_color *r;
++	wl_list_for_each(r, &a->rects, link) {
++		if (r->rect == rect) {
++			return;
++		}
++	}
++	r = znew(*r);
++	r->rect = rect;
++	memcpy(r->color, rect->color, sizeof(r->color));
++	r->destroy.notify = rect_destroyed;
++	wl_signal_add(&node->events.destroy, &r->destroy);
++	wl_list_insert(&a->rects, &r->link);
++}
++
++static void
++set_opacity(struct wlr_scene_buffer *buffer, int sx, int sy, void *data)
++{
++	wlr_scene_buffer_set_opacity(buffer, *(float *)data);
++}
++
++static void
++apply_real(struct anim *a, float alpha)
++{
++	walk_view(a->view, NULL, remember_rect, a);
++	wlr_scene_node_for_each_buffer(&a->view->scene_tree->node, set_opacity, &alpha);
++	struct rect_color *r;
++	wl_list_for_each(r, &a->rects, link) {
++		float c[4] = { r->color[0] * alpha, r->color[1] * alpha, r->color[2] * alpha, r->color[3] * alpha };
++		wlr_scene_rect_set_color(r->rect, c);
++	}
++}
++
++static void
++place(struct anim *a, struct wlr_box box, float alpha)
++{
++	wlr_scene_node_set_position(&a->snap->node, box.x, box.y);
++	wlr_scene_buffer_set_dest_size(a->snap, MAX(box.width, 1), MAX(box.height, 1));
++	wlr_scene_buffer_set_opacity(a->snap, alpha);
++}
++
++static struct wlr_box
++lerp_box(struct wlr_box a, struct wlr_box b, float e)
++{
++	return (struct wlr_box){
++		lroundf(a.x + (b.x - a.x) * e), lroundf(a.y + (b.y - a.y) * e),
++		lroundf(a.width + (b.width - a.width) * e), lroundf(a.height + (b.height - a.height) * e),
++	};
++}
++
++static struct wlr_box
++zoom(struct wlr_box b, float s, int drop)
++{
++	int w = lroundf(b.width * s), h = lroundf(b.height * s);
++	return (struct wlr_box){ b.x + (b.width - w) / 2, b.y + (b.height - h) / 2 + drop, w, h };
++}
++
++static void
++apply(struct anim *a)
++{
++	float e = ease(a->t);
++	if (a->kind == GEOMETRY) {
++		apply_real(a, 0.0f);
++		place(a, lerp_box(a->from, a->to, e), 1.0f);
++	} else if (a->kind == CLOSE) {
++		place(a, a->scale ? zoom(a->from, 0.9f + 0.1f * e, 0) : a->from, e);
++	} else if (!a->scale) {
++		apply_real(a, e);
++	} else {
++		apply_real(a, 0.0f);
++		// firefox keeps committing subsurfaces while fading out which skips opacity
++		if (!a->in && a->snap && a->view->content_tree) {
++			wlr_scene_node_set_enabled(&a->view->content_tree->node, false);
++		}
++		if (a->snap) {
++			float s = a->restore ? 0.85f + 0.15f * e : 0.92f + 0.08f * e;
++			int drop = a->restore ? lroundf((1.0f - e) * a->from.height * 0.1f) : 0;
++			place(a, zoom(a->from, s, drop), e);
++		}
++	}
++}
++
++static void
++anim_destroy(struct anim *a)
++{
++	struct rect_color *r, *tmp;
++	wl_list_for_each_safe(r, tmp, &a->rects, link) {
++		rect_destroyed(&r->destroy, NULL);
++	}
++	if (a->snap) {
++		wlr_scene_node_destroy(&a->snap->node);
++	}
++	wl_event_source_remove(a->timer);
++	if (a->view) {
++		wl_list_remove(&a->view_destroy.link);
++		wl_list_remove(&a->commit.link);
++	}
++	wl_list_remove(&a->link);
++	free(a);
++}
++
++static void
++anim_finish(struct anim *a)
++{
++	if (a->view) {
++		if (a->view->content_tree) {
++			wlr_scene_node_set_enabled(&a->view->content_tree->node, !a->view->shaded);
++		}
++		apply_real(a, 1.0f);
++	}
++	anim_destroy(a);
++}
++
++static void
++view_destroyed(struct wl_listener *listener, void *data)
++{
++	struct anim *a = wl_container_of(listener, a, view_destroy);
++	anim_destroy(a);
++}
++
++static void
++surface_committed(struct wl_listener *listener, void *data)
++{
++	struct anim *a = wl_container_of(listener, a, commit);
++	apply(a);
++}
++
++static int
++tick(void *data)
++{
++	struct anim *a = data;
++	if (a->kind == SHOW && a->scale && !a->snap) {
++		a->snap = snapshot(a->view, false, &a->from);
++	}
++	int64_t now = now_ms();
++	float step = (float)(now - a->last_ms) / (a->scale ? SCALE_MS : FADE_MS);
++	a->last_ms = now;
++	a->t = a->in ? MIN(a->t + step, 1.0f) : MAX(a->t - step, 0.0f);
++
++	if (a->t > 0.0f && a->t < 1.0f) {
++		apply(a);
++		wl_event_source_timer_update(a->timer, 16);
++		return 0;
++	}
++	if (a->kind == SHOW && !a->in) {
++		finishing = a->view;
++		view_update_visibility(a->view);
++		finishing = NULL;
++	}
++	anim_finish(a);
++	return 0;
++}
++
++static struct anim *
++find(struct view *view)
++{
++	struct anim *a;
++	wl_list_for_each(a, &anims, link) {
++		if (a->view == view) {
++			return a;
++		}
++	}
++	return NULL;
++}
++
++static struct anim *
++anim_create(struct view *view, enum kind kind, bool in)
++{
++	struct anim *a = znew(*a);
++	a->view = kind == CLOSE ? NULL : view;
++	a->kind = kind;
++	a->in = in;
++	a->t = in ? 0.0f : 1.0f;
++	a->scale = rc.animations == LAB_ANIMATIONS_SCALE;
++	a->last_ms = now_ms();
++	wl_list_init(&a->rects);
++	a->timer = wl_event_loop_add_timer(server.wl_event_loop, tick, a);
++	if (a->view) {
++		a->view_destroy.notify = view_destroyed;
++		wl_signal_add(&view->events.destroy, &a->view_destroy);
++		a->commit.notify = surface_committed;
++		wl_signal_add(&view->surface->events.commit, &a->commit);
++	}
++	wl_list_insert(&anims, &a->link);
++	return a;
++}
++
++static void
++start(struct anim *a)
++{
++	apply(a);
++	wl_event_source_timer_update(a->timer, 16);
++}
++
++bool
++animation_fade(struct view *view, bool in)
++{
++	if (rc.animations == LAB_ANIMATIONS_NONE || view == finishing) {
++		return false;
++	}
++	struct anim *a = find(view);
++	if (a && a->kind != SHOW) {
++		anim_finish(a);
++		a = NULL;
++	}
++	if (!a) {
++		if (in == view->scene_tree->node.enabled) {
++			return false;
++		}
++		a = anim_create(view, SHOW, in);
++		a->restore = !in || view->been_mapped;
++		if (a->scale && !in) {
++			a->snap = snapshot(view, false, &a->from);
++		}
++		start(a);
++	}
++	if (in && a->view->content_tree) {
++		wlr_scene_node_set_enabled(&a->view->content_tree->node, !a->view->shaded);
++	}
++	a->in = in;
++	return !in;
++}
++
++static struct wlr_box
++target_frame(struct view *view, struct wlr_box geo)
++{
++	struct border m = view->ssd ? ssd_thickness(view) : (struct border){ 0 };
++	return (struct wlr_box){
++		geo.x - m.left, geo.y - m.top,
++		geo.width + m.left + m.right, geo.height + m.top + m.bottom,
++	};
++}
++
++void
++animation_geometry(struct view *view, struct wlr_box geo)
++{
++	if (rc.animations != LAB_ANIMATIONS_SCALE || !view->mapped || view->minimized
++			|| !view->scene_tree->node.enabled || view->adjusting_for_layout_change
++			|| server.input_mode == LAB_INPUT_STATE_RESIZE
++			|| wlr_box_empty(&view->current)) {
++		return;
++	}
++	struct anim *a = find(view);
++	if (a && a->kind != GEOMETRY) {
++		return;
++	}
++	// unmaximizing with unknown natural_geometry passes 0x0 until client commits
++	if (wlr_box_empty(&geo)) {
++		if (a) {
++			anim_finish(a);
++		}
++		return;
++	}
++	struct wlr_box to = target_frame(view, geo);
++	if (a && wlr_box_equal(&to, &a->to)) {
++		return;
++	}
++	if (a && server.input_mode == LAB_INPUT_STATE_MOVE
++			&& to.width == a->to.width && to.height == a->to.height) {
++		a->to.x = to.x;
++		a->to.y = to.y;
++		apply(a);
++		return;
++	}
++	if (!a && ((server.input_mode == LAB_INPUT_STATE_MOVE
++				&& geo.width == view->current.width && geo.height == view->current.height)
++			|| wlr_box_equal(&geo, &view->current))) {
++		return;
++	}
++	if (a) {
++		a->from = lerp_box(a->from, a->to, ease(a->t));
++		if (wlr_box_equal(&a->from, &to)) {
++			anim_finish(a);
++			return;
++		}
++		a->t = 0.0f;
++	} else {
++		a = anim_create(view, GEOMETRY, true);
++		a->snap = snapshot(view, true, &a->from);
++		if (!a->snap) {
++			anim_destroy(a);
++			return;
++		}
++	}
++	a->to = to;
++	start(a);
++}
++
++void
++animation_close(struct view *view)
++{
++	struct anim *a = find(view);
++	if (a) {
++		anim_finish(a);
++	}
++	if (rc.animations == LAB_ANIMATIONS_NONE || !view->scene_tree->node.enabled) {
++		return;
++	}
++	a = anim_create(view, CLOSE, false);
++	a->snap = snapshot(view, false, &a->from);
++	if (!a->snap) {
++		anim_destroy(a);
++		return;
++	}
++	start(a);
++}
+diff --git a/src/config/rcxml.c b/src/config/rcxml.c
+index b341e8e..66da1ff 100644
+--- a/src/config/rcxml.c
++++ b/src/config/rcxml.c
+@@ -1163,6 +1163,16 @@ entry(xmlNode *node, char *nodename, char *content)
+ 		set_bool(content, &rc.reuse_output_mode);
+ 	} else if (!strcasecmp(nodename, "xwaylandPersistence.core")) {
+ 		set_bool(content, &rc.xwayland_persistence);
++	} else if (!strcasecmp(nodename, "animations.core")) {
++		if (!strcasecmp(content, "fade")) {
++			rc.animations = LAB_ANIMATIONS_FADE;
++		} else if (!strcasecmp(content, "scale")) {
++			rc.animations = LAB_ANIMATIONS_SCALE;
++		} else if (!strcasecmp(content, "no")) {
++			rc.animations = LAB_ANIMATIONS_NONE;
++		} else {
++			wlr_log(WLR_ERROR, "invalid animations value: %s", content);
++		}
+ 	} else if (!strcasecmp(nodename, "primarySelection.core")) {
+ 		set_bool(content, &rc.primary_selection);
+ 
+@@ -1538,6 +1548,7 @@ rcxml_init(void)
+ 	rc.reuse_output_mode = false;
+ 	rc.allowed_interfaces = UINT32_MAX;
+ 	rc.xwayland_persistence = false;
++	rc.animations = LAB_ANIMATIONS_SCALE;
+ 	rc.primary_selection = true;
+ 
+ 	init_font_defaults(&rc.font_activewindow);
+diff --git a/src/meson.build b/src/meson.build
+index 05163cf..1a3e2dc 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -27,6 +27,7 @@ labwc_sources = files(
+   'snap.c',
+   'tearing.c',
+   'theme.c',
++  'animation.c',
+   'view.c',
+   'view-impl-common.c',
+   'window-rules.c',
+diff --git a/src/view.c b/src/view.c
+index 21005f2..a2fa1b0 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -9,6 +9,7 @@
+ #include <wlr/types/wlr_security_context_v1.h>
+ #include <wlr/types/wlr_xdg_shell.h>
+ #include "action.h"
++#include "animation.h"
+ #include "buffer.h"
+ #include "common/box.h"
+ #include "common/list.h"
+@@ -573,6 +574,7 @@ void
+ view_move_resize(struct view *view, struct wlr_box geo)
+ {
+ 	assert(view);
++	animation_geometry(view, geo);
+ 	if (view->impl->configure) {
+ 		view->impl->configure(view, geo);
+ 	}
+@@ -2375,6 +2377,15 @@ void
+ view_update_visibility(struct view *view)
+ {
+ 	bool visible = view->mapped && !view->minimized;
++	if (!view->mapped) {
++		animation_close(view);
++	}
++	if (!visible && view->mapped && animation_fade(view, false)) {
++		return;
++	}
++	if (visible) {
++		animation_fade(view, true);
++	}
+ 	if (visible == view->scene_tree->node.enabled) {
+ 		return;
+ 	}

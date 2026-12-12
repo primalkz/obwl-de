@@ -8,19 +8,21 @@
 static void sync_gsettings(GSettings *gs, const char *key, gpointer data) {
     (void)key; (void)data;
     char *scheme = g_settings_get_string(gs, "color-scheme");
+    bool dark = scheme && strcmp(scheme, "prefer-dark") == 0;
 #if GTK_CHECK_VERSION(4, 20, 0)
     GtkInterfaceColorScheme cs = GTK_INTERFACE_COLOR_SCHEME_DEFAULT;
-    if (scheme && strcmp(scheme, "prefer-dark") == 0)
+    if (dark)
         cs = GTK_INTERFACE_COLOR_SCHEME_DARK;
     else if (scheme && strcmp(scheme, "prefer-light") == 0)
         cs = GTK_INTERFACE_COLOR_SCHEME_LIGHT;
     g_object_set(gtk_settings_get_default(),
         "gtk-interface-color-scheme", cs, NULL);
-#else
-    bool dark = scheme && strcmp(scheme, "prefer-dark") == 0;
+#endif
+    // themes with gtk-dark.css ignore gtk-interface-color-scheme in gtk 4.20+
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
     g_object_set(gtk_settings_get_default(),
         "gtk-application-prefer-dark-theme", dark, NULL);
-#endif
+    G_GNUC_END_IGNORE_DEPRECATIONS
     g_free(scheme);
 }
 

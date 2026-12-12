@@ -70,6 +70,75 @@ static void import_to_dbus_and_systemd(void) {
     system(cmd);
 }
 
+static char *str_replace_block(const char *src, const char *keybind, const char *action) {
+    const char *k = strstr(src, keybind);
+    if (!k) return NULL;
+    const char *end = strstr(k, "</keybind>");
+    const char *act = strstr(k, action);
+    if (!end || !act || act > end) return NULL;
+    const char *rep = "<action name=\"Execute\"><command>obwl-switcher-toggle</command></action>";
+    size_t pre = act - src, alen = strlen(action), rlen = strlen(rep), tail = strlen(act + alen);
+    char *out = malloc(pre + rlen + tail + 1);
+    if (!out) return NULL;
+    memcpy(out, src, pre);
+    memcpy(out + pre, rep, rlen);
+    memcpy(out + pre + rlen, act + alen, tail + 1);
+    return out;
+}
+
+static void ensure_switcher_keybind(const char *home) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/.config/labwc/rc.xml", home);
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    if (sz <= 0 || sz > 262144) { fclose(f); return; }
+    rewind(f);
+    char *buf = malloc((size_t)sz + 1);
+    if (!buf || fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+        free(buf); fclose(f); return;
+    }
+    fclose(f);
+    buf[sz] = '\0';
+    if (strstr(buf, "obwl-switcher-toggle")) { free(buf); return; }
+
+    char *out = NULL;
+    if (strstr(buf, "<keybind key=\"A-Tab\">")) {
+        char *a = str_replace_block(buf, "<keybind key=\"A-Tab\">", "<action name=\"NextWindow\" />");
+        if (!a) a = str_replace_block(buf, "<keybind key=\"A-Tab\">", "<action name=\"NextWindow\"/>");
+        if (a) {
+            char *b = str_replace_block(a, "<keybind key=\"A-S-Tab\">", "<action name=\"PreviousWindow\" />");
+            if (!b) b = str_replace_block(a, "<keybind key=\"A-S-Tab\">", "<action name=\"PreviousWindow\"/>");
+            out = b ? b : a;
+            if (b) free(a);
+        }
+    } else {
+        char *kb = strstr(buf, "</keyboard>");
+        if (kb) {
+            const char *ins =
+                "    <keybind key=\"A-Tab\">\n"
+                "      <action name=\"Execute\"><command>obwl-switcher-toggle</command></action>\n"
+                "    </keybind>\n"
+                "    <keybind key=\"A-S-Tab\">\n"
+                "      <action name=\"Execute\"><command>obwl-switcher-toggle</command></action>\n"
+                "    </keybind>\n  ";
+            size_t pre = kb - buf, ilen = strlen(ins), tail = strlen(kb);
+            out = malloc(pre + ilen + tail + 1);
+            if (out) {
+                memcpy(out, buf, pre);
+                memcpy(out + pre, ins, ilen);
+                memcpy(out + pre + ilen, kb, tail + 1);
+            }
+        }
+    }
+    free(buf);
+    if (!out) return;
+    FILE *wf = fopen(path, "wb");
+    if (wf) { fwrite(out, 1, strlen(out), wf); fclose(wf); }
+    free(out);
+}
+
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
@@ -104,6 +173,7 @@ int main(int argc, char *argv[]) {
         if (stat(marker, &st) != 0) {
             system("obwl-init-config");
         }
+        ensure_switcher_keybind(home);
     }
 
     // exec labwc - -S means labwc will SIGTERM our session-children when it exits

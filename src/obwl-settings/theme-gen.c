@@ -1,6 +1,7 @@
 #include "theme-gen.h"
 #include "../common/log.h"
 #include "../common/config.h"
+#include "../common/ipc.h"
 
 #include <gtk/gtk.h>
 #include <stdio.h>
@@ -310,8 +311,23 @@ static void sync_foot(bool dark) {
     g_free(path);
 }
 
-// prefer-dark in settings.ini pins apps dark forever so drop it and let color-scheme decide
+// sync prefer-dark and color-scheme so both adwaita and custom themes follow
 // the titlebar theme reads gtk colors so it waits for gtk to switch first
+static void broadcast_theme(const char *theme) {
+    static const char *dests[] = {
+        "org.obwl.Panel", "org.obwl.Launcher", "org.obwl.Wallpaper",
+        "org.obwl.Notify", "org.obwl.Osd", "org.obwl.Control",
+        "org.obwl.Switcher", "org.obwl.Cal", "org.obwl.Settings", NULL
+    };
+    static const char *paths[] = {
+        "/org/obwl/Panel", "/org/obwl/Launcher", "/org/obwl/Wallpaper",
+        "/org/freedesktop/Notifications", "/org/obwl/Osd", "/org/obwl/Control",
+        "/org/obwl/Switcher", "/org/obwl/Cal", "/org/obwl/Settings", NULL
+    };
+    for (int i = 0; dests[i]; i++)
+        ipc_call(dests[i], paths[i], dests[i], "SetTheme", g_variant_new("(s)", theme));
+}
+
 void set_dark_style(bool dark) {
     GSettingsSchema *schema = g_settings_schema_source_lookup(
         g_settings_schema_source_get_default(), "org.gnome.desktop.interface", true);
@@ -327,24 +343,29 @@ void set_dark_style(bool dark) {
     }
     const char *dirs[] = {"gtk-4.0", "gtk-3.0"};
     for (int i = 0; i < 2; i++) {
-        char *path = g_build_filename(g_get_user_config_dir(), dirs[i], "settings.ini", NULL);
+        char *dir = g_build_filename(g_get_user_config_dir(), dirs[i], NULL);
+        char *path = g_build_filename(dir, "settings.ini", NULL);
+        g_mkdir_with_parents(dir, 0755);
         GKeyFile *kf = g_key_file_new();
-        if (g_key_file_load_from_file(kf, path, G_KEY_FILE_KEEP_COMMENTS, NULL)) {
-            g_key_file_remove_key(kf, "Settings", "gtk-application-prefer-dark-theme", NULL);
-            if (theme) g_key_file_set_string(kf, "Settings", "gtk-theme-name", theme);
-            g_key_file_save_to_file(kf, path, NULL);
-        }
+        g_key_file_load_from_file(kf, path, G_KEY_FILE_KEEP_COMMENTS, NULL);
+        g_key_file_set_boolean(kf, "Settings", "gtk-application-prefer-dark-theme", dark);
+        if (theme) g_key_file_set_string(kf, "Settings", "gtk-theme-name", theme);
+        g_key_file_save_to_file(kf, path, NULL);
         g_key_file_free(kf);
         g_free(path);
+        g_free(dir);
     }
 #if GTK_CHECK_VERSION(4, 20, 0)
     g_object_set(gtk_settings_get_default(), "gtk-interface-color-scheme",
         dark ? GTK_INTERFACE_COLOR_SCHEME_DARK : GTK_INTERFACE_COLOR_SCHEME_DEFAULT, NULL);
-#else
-    g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", dark, NULL);
 #endif
-    if (theme)
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", dark, NULL);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    if (theme) {
         g_object_set(gtk_settings_get_default(), "gtk-theme-name", theme, NULL);
+        broadcast_theme(theme);
+    }
     g_free(theme);
     sync_foot(dark);
     g_timeout_add_once(400, (GSourceOnceFunc)generate_labwc_theme, NULL);
