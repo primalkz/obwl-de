@@ -12,6 +12,7 @@
 #include "../common/config.h"
 #include "../common/ipc.h"
 #include "../common/ws-keybinds.h"
+#include "../common/panel-migrate.h"
 #include "theme-gen.h"
 #include "displays.h"
 #include "wifi.h"
@@ -1246,7 +1247,7 @@ static void write_toml_panels_key(const char *path, int idx,
 
     GString *out = g_string_new("");
     char **lines = g_strsplit(g_strchomp(contents), "\n", -1);
-    char *sk = g_strdup_printf("%s ", key);
+    size_t klen = strlen(key);
     int cur_block = -1;
     bool in_target = false, wrote = false;
 
@@ -1266,7 +1267,8 @@ static void write_toml_panels_key(const char *path, int idx,
             } else {
                 in_target = false;
             }
-        } else if (in_target && !wrote && g_str_has_prefix(trimmed, sk)) {
+        } else if (in_target && !wrote && strncmp(trimmed, key, klen) == 0
+                && (trimmed[klen] == ' ' || trimmed[klen] == '=' || trimmed[klen] == '\t')) {
             g_string_append_printf(out, "%s\n", val_line);
             wrote = true;
             g_free(trimmed);
@@ -1279,7 +1281,7 @@ static void write_toml_panels_key(const char *path, int idx,
         g_string_append_printf(out, "%s\n", val_line);
 
     g_file_set_contents(path, out->str, -1, NULL);
-    g_strfreev(lines); g_free(contents); g_free(sk);
+    g_strfreev(lines); g_free(contents);
     g_string_free(out, true);
 }
 
@@ -1415,6 +1417,388 @@ static int panel_size_at(int idx) {
     return sz;
 }
 
+static const struct {
+    const char *id;
+    const char *title;
+    const char *desc;
+    const char *icon;
+} PANEL_MODULES[] = {
+    {"menu-button",     "App Launcher",    "Grid button to open launcher",      "view-app-grid-symbolic"},
+    {"launcher-button", "Start Button",    "Start button to open launcher",     "view-app-grid-symbolic"},
+    {"workspaces",      "Workspaces",      "Workspace switcher buttons",        "view-grid-symbolic"},
+    {"taskbar",         "Taskbar",         "Pinned and running app icons",      "view-list-symbolic"},
+    {"active-app",      "Active App",      "Focused window name",               "window-new-symbolic"},
+    {"window-list",     "Window List",     "Open window title buttons",         "preferences-system-windows-symbolic"},
+    {"clock",           "Clock",           "Time and date calendar popup",      "preferences-system-time-symbolic"},
+    {"tray",            "System Tray",     "Background app status icons",       "view-more-symbolic"},
+    {"network",         "Network",         "Wi-Fi and wired status",            "network-wireless-symbolic"},
+    {"volume",          "Volume",          "Audio output volume",               "audio-volume-high-symbolic"},
+    {"battery",         "Battery",         "Battery charge level",              "battery-good-symbolic"},
+    {"quick-settings",  "Control Center",  "Quick settings gear button",        "emblem-system-symbolic"},
+    {"@status",         "Status Group",    "Network, volume, and battery pill", "preferences-system-symbolic"},
+};
+
+static const char *ZONE_NAMES[3] = {"start", "center", "end"};
+
+static char *serialize_toml_subarray(toml_array_t *arr) {
+    GString *s = g_string_new("[");
+    int n = toml_array_nelem(arr);
+    for (int i = 0; i < n; i++) {
+        toml_datum_t d = toml_string_at(arr, i);
+        if (!d.ok) continue;
+        if (s->len > 1) g_string_append(s, ", ");
+        g_string_append_printf(s, "\"%s\"", d.u.s);
+        free(d.u.s);
+    }
+    g_string_append_c(s, ']');
+    return g_string_free(s, false);
+}
+
+static void read_zones_from_table(toml_table_t *src, GPtrArray *zones[3]) {
+    for (int z = 0; z < 3; z++)
+        zones[z] = g_ptr_array_new_with_free_func(g_free);
+    if (!src) return;
+    for (int z = 0; z < 3; z++) {
+        toml_array_t *za = toml_array_in(src, ZONE_NAMES[z]);
+        if (!za) continue;
+        int n = toml_array_nelem(za);
+        for (int i = 0; i < n; i++) {
+            toml_datum_t d = toml_string_at(za, i);
+            if (d.ok) {
+                g_ptr_array_add(zones[z], g_strdup_printf("\"%s\"", d.u.s));
+                free(d.u.s);
+            } else {
+                toml_array_t *sub = toml_array_at(za, i);
+                if (sub) g_ptr_array_add(zones[z], serialize_toml_subarray(sub));
+            }
+        }
+    }
+}
+
+static void load_custom_zones(int idx, GPtrArray *zones[3]) {
+    toml_table_t *cfg = config_load(config_path("panel.toml"));
+    toml_array_t *arr = config_array(cfg, "panels");
+    toml_table_t *pcfg = arr ? toml_table_at(arr, idx) : config_table(cfg, "panel");
+    toml_table_t *layouts = config_table(cfg, "layout");
+    toml_table_t *src = NULL;
+
+    if (pcfg && (toml_array_in(pcfg, "start") || toml_array_in(pcfg, "center")
+            || toml_array_in(pcfg, "end"))) {
+        src = pcfg;
+    } else if (layouts) {
+        src = toml_table_in(layouts, "custom");
+        if (!src) src = toml_table_in(layouts, "mac");
+    }
+    read_zones_from_table(src, zones);
+    config_free(cfg);
+}
+
+static void write_zones_to_panel(int idx, GPtrArray *zones[3]) {
+    const char *path = config_path("panel.toml");
+    for (int z = 0; z < 3; z++) {
+        GString *line = g_string_new("");
+        g_string_append_printf(line, "%-6s = [", ZONE_NAMES[z]);
+        for (guint i = 0; i < zones[z]->len; i++) {
+            if (i > 0) g_string_append(line, ", ");
+            g_string_append(line, zones[z]->pdata[i]);
+        }
+        g_string_append_c(line, ']');
+        write_toml_panels_key(path, idx, ZONE_NAMES[z], line->str);
+        g_string_free(line, true);
+    }
+}
+
+static void save_custom_zones(int idx, GPtrArray *zones[3]) {
+    write_zones_to_panel(idx, zones);
+    broadcast("panel");
+}
+
+static void free_custom_zones(GPtrArray *zones[3]) {
+    for (int z = 0; z < 3; z++) g_ptr_array_unref(zones[z]);
+}
+
+static void describe_custom_tok(const char *tok, const char **title,
+    const char **icon, char **owned_title)
+{
+    *owned_title = NULL;
+    if (tok[0] == '[') {
+        if (strstr(tok, "network") && strstr(tok, "volume") && strstr(tok, "battery")) {
+            *title = "Status Group";
+            *icon = "preferences-system-symbolic";
+        } else {
+            *owned_title = g_strdup_printf("Group %s", tok);
+            *title = *owned_title;
+            *icon = "view-more-symbolic";
+        }
+        return;
+    }
+    char id[64] = "";
+    size_t n = strlen(tok);
+    if (n >= 2 && tok[0] == '"' && tok[n - 1] == '"') {
+        size_t cp = MIN(n - 2, sizeof(id) - 1);
+        memcpy(id, tok + 1, cp);
+        id[cp] = 0;
+    }
+    for (guint i = 0; i < G_N_ELEMENTS(PANEL_MODULES); i++) {
+        if (strcmp(PANEL_MODULES[i].id, id) == 0) {
+            *title = PANEL_MODULES[i].title;
+            *icon = PANEL_MODULES[i].icon;
+            return;
+        }
+    }
+    *owned_title = g_strdup(*id ? id : tok);
+    *title = *owned_title;
+    *icon = "application-x-executable-symbolic";
+}
+
+typedef struct {
+    int        idx;
+    int        zone;
+    int        pos;
+    GtkWidget *box;
+    GtkWidget *zone_dd;
+    GtkWidget *popover;
+} CustomItemCtx;
+
+static void custom_ctx_free(gpointer p, GClosure *c) { (void)c; g_free(p); }
+static void rebuild_custom_items_box(int idx, GtkWidget *box);
+
+static void on_citem_move(GtkButton *btn, gpointer data) {
+    CustomItemCtx *c = data;
+    int dir = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(btn), "dir"));
+    GPtrArray *zones[3];
+    load_custom_zones(c->idx, zones);
+    GPtrArray *arr = zones[c->zone];
+    int to = c->pos + dir;
+    if (c->pos >= 0 && c->pos < (int)arr->len && to >= 0 && to < (int)arr->len) {
+        gpointer tmp = arr->pdata[c->pos];
+        arr->pdata[c->pos] = arr->pdata[to];
+        arr->pdata[to] = tmp;
+        save_custom_zones(c->idx, zones);
+    }
+    free_custom_zones(zones);
+    rebuild_custom_items_box(c->idx, c->box);
+}
+
+static void on_citem_remove(GtkButton *btn, gpointer data) {
+    (void)btn;
+    CustomItemCtx *c = data;
+    GPtrArray *zones[3];
+    load_custom_zones(c->idx, zones);
+    if (c->pos >= 0 && c->pos < (int)zones[c->zone]->len) {
+        g_ptr_array_remove_index(zones[c->zone], c->pos);
+        save_custom_zones(c->idx, zones);
+    }
+    free_custom_zones(zones);
+    rebuild_custom_items_box(c->idx, c->box);
+}
+
+static void on_citem_zone_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
+    (void)p;
+    CustomItemCtx *c = data;
+    int nz = (int)gtk_drop_down_get_selected(dd);
+    if (nz < 0 || nz >= 3 || nz == c->zone) return;
+    GPtrArray *zones[3];
+    load_custom_zones(c->idx, zones);
+    if (c->pos >= 0 && c->pos < (int)zones[c->zone]->len) {
+        char *tok = g_strdup(zones[c->zone]->pdata[c->pos]);
+        g_ptr_array_remove_index(zones[c->zone], c->pos);
+        g_ptr_array_add(zones[nz], tok);
+        save_custom_zones(c->idx, zones);
+    }
+    free_custom_zones(zones);
+    rebuild_custom_items_box(c->idx, c->box);
+}
+
+static void on_citem_add_row(GtkListBox *lb, GtkListBoxRow *row, gpointer data) {
+    (void)lb;
+    if (!row) return;
+    CustomItemCtx *c = data;
+    const char *id = g_object_get_data(G_OBJECT(row), "mod-id");
+    if (!id) return;
+    int nz = c->zone_dd ? (int)gtk_drop_down_get_selected(GTK_DROP_DOWN(c->zone_dd)) : 0;
+    if (nz < 0 || nz >= 3) nz = 0;
+
+    GPtrArray *zones[3];
+    load_custom_zones(c->idx, zones);
+    char *tok = strcmp(id, "@status") == 0
+        ? g_strdup("[\"network\", \"volume\", \"battery\"]")
+        : g_strdup_printf("\"%s\"", id);
+    g_ptr_array_add(zones[nz], tok);
+    save_custom_zones(c->idx, zones);
+    free_custom_zones(zones);
+
+    if (c->popover) gtk_popover_popdown(GTK_POPOVER(c->popover));
+    rebuild_custom_items_box(c->idx, c->box);
+}
+
+static void rebuild_custom_items_box(int idx, GtkWidget *box) {
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(box)) != NULL)
+        gtk_box_remove(GTK_BOX(box), child);
+
+    GPtrArray *zones[3];
+    load_custom_zones(idx, zones);
+
+    GtkWidget *group = make_group();
+    bool any = false;
+    for (int z = 0; z < 3; z++) {
+        for (guint i = 0; i < zones[z]->len; i++) {
+            any = true;
+            const char *tok = zones[z]->pdata[i];
+            const char *title = NULL, *icon = NULL;
+            char *owned = NULL;
+            describe_custom_tok(tok, &title, &icon, &owned);
+
+            GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+            gtk_widget_set_margin_start(row, 16);
+            gtk_widget_set_margin_end(row, 12);
+            gtk_widget_set_margin_top(row, 8);
+            gtk_widget_set_margin_bottom(row, 8);
+
+            GtkWidget *img = gtk_image_new_from_icon_name(icon);
+            gtk_image_set_pixel_size(GTK_IMAGE(img), 16);
+            GtkWidget *lbl = gtk_label_new(title);
+            gtk_widget_set_halign(lbl, GTK_ALIGN_START);
+            gtk_widget_set_hexpand(lbl, true);
+            gtk_box_append(GTK_BOX(row), img);
+            gtk_box_append(GTK_BOX(row), lbl);
+
+            GtkWidget *zdd = dd_new_strings((const char *[]){"Start", "Center", "End", NULL});
+            gtk_drop_down_set_selected(GTK_DROP_DOWN(zdd), (guint)z);
+            CustomItemCtx *cz = g_new0(CustomItemCtx, 1);
+            cz->idx = idx; cz->zone = z; cz->pos = (int)i; cz->box = box;
+            g_signal_connect_data(zdd, "notify::selected",
+                G_CALLBACK(on_citem_zone_changed), cz, custom_ctx_free, 0);
+            gtk_box_append(GTK_BOX(row), zdd);
+
+            const struct { const char *ic; int dir; bool en; } mv[] = {
+                {"go-up-symbolic", -1, i > 0},
+                {"go-down-symbolic", 1, i + 1 < zones[z]->len},
+            };
+            for (int m = 0; m < 2; m++) {
+                GtkWidget *b = gtk_button_new_from_icon_name(mv[m].ic);
+                gtk_widget_add_css_class(b, "flat");
+                gtk_widget_set_sensitive(b, mv[m].en);
+                g_object_set_data(G_OBJECT(b), "dir", GINT_TO_POINTER(mv[m].dir));
+                CustomItemCtx *cm = g_new0(CustomItemCtx, 1);
+                cm->idx = idx; cm->zone = z; cm->pos = (int)i; cm->box = box;
+                g_signal_connect_data(b, "clicked",
+                    G_CALLBACK(on_citem_move), cm, custom_ctx_free, 0);
+                gtk_box_append(GTK_BOX(row), b);
+            }
+
+            GtkWidget *del = gtk_button_new_from_icon_name("list-remove-symbolic");
+            gtk_widget_add_css_class(del, "flat");
+            CustomItemCtx *cd = g_new0(CustomItemCtx, 1);
+            cd->idx = idx; cd->zone = z; cd->pos = (int)i; cd->box = box;
+            g_signal_connect_data(del, "clicked",
+                G_CALLBACK(on_citem_remove), cd, custom_ctx_free, 0);
+            gtk_box_append(GTK_BOX(row), del);
+
+            group_add(group, row);
+            g_free(owned);
+        }
+    }
+    free_custom_zones(zones);
+
+    if (!any) {
+        GtkWidget *empty = gtk_label_new("No widgets added yet");
+        gtk_widget_add_css_class(empty, "dim-label");
+        gtk_widget_set_margin_top(empty, 12);
+        gtk_widget_set_margin_bottom(empty, 12);
+        group_add(group, empty);
+    }
+
+    GtkWidget *pop = gtk_popover_new();
+    GtkWidget *pbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_widget_set_margin_start(pbox, 6);
+    gtk_widget_set_margin_end(pbox, 6);
+    gtk_widget_set_margin_top(pbox, 6);
+    gtk_widget_set_margin_bottom(pbox, 6);
+
+    GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *zlbl = gtk_label_new("Add to");
+    gtk_widget_set_halign(zlbl, GTK_ALIGN_START);
+    gtk_widget_set_hexpand(zlbl, true);
+    GtkWidget *add_zdd = dd_new_strings((const char *[]){"Start", "Center", "End", NULL});
+    gtk_box_append(GTK_BOX(top), zlbl);
+    gtk_box_append(GTK_BOX(top), add_zdd);
+    gtk_box_append(GTK_BOX(pbox), top);
+
+    GtkWidget *sc = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sc), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(sc), 300);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(sc), true);
+
+    GtkWidget *mlist = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(mlist), GTK_SELECTION_NONE);
+    gtk_widget_add_css_class(mlist, "boxed-list");
+    for (guint i = 0; i < G_N_ELEMENTS(PANEL_MODULES); i++) {
+        GtkWidget *mrow = gtk_list_box_row_new();
+        g_object_set_data(G_OBJECT(mrow), "mod-id", (gpointer)PANEL_MODULES[i].id);
+        GtkWidget *hb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+        gtk_widget_set_margin_start(hb, 8);
+        gtk_widget_set_margin_end(hb, 8);
+        gtk_widget_set_margin_top(hb, 6);
+        gtk_widget_set_margin_bottom(hb, 6);
+        GtkWidget *ic = gtk_image_new_from_icon_name(PANEL_MODULES[i].icon);
+        gtk_image_set_pixel_size(GTK_IMAGE(ic), 16);
+        GtkWidget *vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
+        GtkWidget *tl = gtk_label_new(PANEL_MODULES[i].title);
+        gtk_widget_set_halign(tl, GTK_ALIGN_START);
+        GtkWidget *dl = gtk_label_new(PANEL_MODULES[i].desc);
+        gtk_widget_set_halign(dl, GTK_ALIGN_START);
+        gtk_widget_add_css_class(dl, "dim-label");
+        gtk_widget_add_css_class(dl, "caption");
+        gtk_box_append(GTK_BOX(vb), tl);
+        gtk_box_append(GTK_BOX(vb), dl);
+        gtk_box_append(GTK_BOX(hb), ic);
+        gtk_box_append(GTK_BOX(hb), vb);
+        gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(mrow), hb);
+        gtk_list_box_append(GTK_LIST_BOX(mlist), mrow);
+    }
+    CustomItemCtx *ca = g_new0(CustomItemCtx, 1);
+    ca->idx = idx; ca->box = box; ca->zone_dd = add_zdd; ca->popover = pop;
+    g_signal_connect_data(mlist, "row-activated",
+        G_CALLBACK(on_citem_add_row), ca, custom_ctx_free, 0);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sc), mlist);
+    gtk_box_append(GTK_BOX(pbox), sc);
+    gtk_popover_set_child(GTK_POPOVER(pop), pbox);
+
+    GtkWidget *add_btn = gtk_menu_button_new();
+    gtk_widget_add_css_class(add_btn, "flat");
+    GtkWidget *ab_in = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_box_append(GTK_BOX(ab_in), gtk_image_new_from_icon_name("list-add-symbolic"));
+    gtk_box_append(GTK_BOX(ab_in), gtk_label_new("Add Item"));
+    gtk_menu_button_set_child(GTK_MENU_BUTTON(add_btn), ab_in);
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(add_btn), pop);
+    gtk_widget_set_halign(add_btn, GTK_ALIGN_START);
+    gtk_widget_set_margin_start(add_btn, 10);
+    gtk_widget_set_margin_top(add_btn, 4);
+    gtk_widget_set_margin_bottom(add_btn, 6);
+    group_add(group, add_btn);
+
+    gtk_box_append(GTK_BOX(box), group);
+}
+
+static void seed_custom_from_preset(int idx, const char *from_preset) {
+    toml_table_t *cfg = config_load(config_path("panel.toml"));
+    toml_array_t *arr = config_array(cfg, "panels");
+    toml_table_t *pcfg = arr ? toml_table_at(arr, idx) : config_table(cfg, "panel");
+    bool has_own = pcfg && (toml_array_in(pcfg, "start") || toml_array_in(pcfg, "center")
+        || toml_array_in(pcfg, "end"));
+    toml_table_t *layouts = config_table(cfg, "layout");
+    toml_table_t *src = layouts ? toml_table_in(layouts, from_preset) : NULL;
+    if (!has_own && src) {
+        GPtrArray *zones[3];
+        read_zones_from_table(src, zones);
+        write_zones_to_panel(idx, zones);
+        free_custom_zones(zones);
+    }
+    config_free(cfg);
+}
+
 static void on_panel_preset_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
     (void)p;
     PanelEditCtx *ctx = data;
@@ -1423,11 +1807,22 @@ static void on_panel_preset_changed(GtkDropDown *dd, GParamSpec *p, gpointer dat
     if (s >= G_N_ELEMENTS(v)) return;
     int idx = ctx->idx;
     GtkWidget *ui = ctx->panels_ui;
+
+    toml_table_t *cfg = config_load(config_path("panel.toml"));
+    toml_array_t *arr = config_array(cfg, "panels");
+    toml_table_t *pcfg = arr ? toml_table_at(arr, idx) : config_table(cfg, "panel");
+    char *old_pr = g_strdup(config_str(pcfg, "preset", "mac"));
+    config_free(cfg);
+
+    if (strcmp(v[s], "custom") == 0 && strcmp(old_pr, "custom") != 0)
+        seed_custom_from_preset(idx, old_pr);
     write_panels_str(idx, "preset", v[s]);
     bool bumped = strcmp(v[s], "dock") == 0 && panel_size_at(idx) < 56;
     if (bumped) write_panels_int(idx, "size", 72);
     broadcast("panel");
-    if (bumped) rebuild_panels_ui(ui);
+    if (bumped || strcmp(v[s], "custom") == 0 || strcmp(old_pr, "custom") == 0)
+        rebuild_panels_ui(ui);
+    g_free(old_pr);
 }
 
 static void on_panel_mode_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
@@ -1593,6 +1988,19 @@ static GtkWidget *build_single_panel_group(int idx, toml_table_t *pcfg,
     gtk_box_append(GTK_BOX(wrapper), hdr);
     gtk_box_append(GTK_BOX(wrapper), group);
 
+    if (strcmp(cur_pr, "custom") == 0) {
+        GtkWidget *ihdr = gtk_label_new("Panel Items");
+        gtk_widget_add_css_class(ihdr, "heading");
+        gtk_widget_set_halign(ihdr, GTK_ALIGN_START);
+        gtk_widget_set_margin_top(ihdr, 10);
+        gtk_widget_set_margin_bottom(ihdr, 4);
+        gtk_box_append(GTK_BOX(wrapper), ihdr);
+
+        GtkWidget *cbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        rebuild_custom_items_box(idx, cbox);
+        gtk_box_append(GTK_BOX(wrapper), cbox);
+    }
+
     // ctx is owned by the rem_btn closure, the copies by their own
     return wrapper;
 }
@@ -1645,6 +2053,9 @@ static void on_show_pct_toggled(GtkSwitch *sw, GParamSpec *p, gpointer data) {
 }
 
 static GtkWidget *build_panel_page(void) {
+    if (ensure_panel_toml_file(getenv("HOME") ?: "/tmp"))
+        broadcast("panel");
+
     GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_margin_start(page, 24);
     gtk_widget_set_margin_end(page, 24);

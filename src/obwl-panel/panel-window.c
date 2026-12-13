@@ -808,7 +808,7 @@ void panel_window_queue_content_resize(GtkWidget *child) {
             apply_content_resize, p, NULL);
 }
 
-static void build_layout(PanelWindow *p, toml_table_t *cfg) {
+static void build_layout(PanelWindow *p, toml_table_t *cfg, toml_table_t *panel_cfg) {
     clear_box(p->box_start);
     clear_box(p->box_center);
     clear_box(p->box_end);
@@ -817,12 +817,15 @@ static void build_layout(PanelWindow *p, toml_table_t *cfg) {
         ? GTK_ORIENTATION_VERTICAL
         : GTK_ORIENTATION_HORIZONTAL;
 
-    char layout_key[64];
-    snprintf(layout_key, sizeof(layout_key), "layout.%s", p->preset);
-
-    // tomlc99 has no dotted keys so walk the nested table
+    // per-panel custom lists take precedence over shared [layout.custom]
     toml_table_t *layouts = config_table(cfg, "layout");
-    toml_table_t *layout  = layouts ? toml_table_in(layouts, p->preset) : NULL;
+    toml_table_t *layout = NULL;
+    if (strcmp(p->preset, "custom") == 0 && panel_cfg
+            && (toml_array_in(panel_cfg, "start") || toml_array_in(panel_cfg, "center")
+                || toml_array_in(panel_cfg, "end")))
+        layout = panel_cfg;
+    else
+        layout = layouts ? toml_table_in(layouts, p->preset) : NULL;
 
     if (!layout) {
         log_warn("preset '%s' not found in panel.toml, falling back to mac", p->preset);
@@ -928,7 +931,7 @@ PanelWindow *panel_window_new(GtkApplication *app, int panel_idx, GdkMonitor *mo
     g_signal_connect(rclick, "pressed", G_CALLBACK(on_panel_rclick), NULL);
     gtk_widget_add_controller(GTK_WIDGET(p->win), GTK_EVENT_CONTROLLER(rclick));
 
-    build_layout(p, cfg);
+    build_layout(p, cfg, panel_cfg);
     config_free(cfg);
 
     gtk_window_present(p->win);
@@ -1018,7 +1021,7 @@ void panel_window_reload(PanelWindow *p) {
 
     apply_font_size(p->win, (int)config_int(cfg, "font_size", 13));
 
-    build_layout(p, cfg);
+    build_layout(p, cfg, panel_cfg);
     config_free(cfg);
     panel_window_queue_content_resize(GTK_WIDGET(p->win));
     dock_update_autohide(p);

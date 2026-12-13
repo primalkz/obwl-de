@@ -4,6 +4,8 @@
 #include "../../common/log.h"
 #include "../../common/ipc.h"
 
+extern void obwl_panel_set_focused_title(const char *title);
+
 #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
 #include <gdk/wayland/gdkwayland.h>
 #include <gio/gdesktopappinfo.h>
@@ -321,6 +323,20 @@ static void rebuild_taskbar(TaskbarData *d) {
 
     g_hash_table_destroy(running);
     d->needs_rebuild = false;
+
+    TopLevel *active = NULL;
+    for (GList *l = d->toplevels; l; l = l->next) {
+        TopLevel *t = l->data;
+        if (t->active) { active = t; break; }
+    }
+    if (active) {
+        GDesktopAppInfo *info = find_app_info(active->app_id);
+        const char *name = info ? g_app_info_get_name(G_APP_INFO(info)) : NULL;
+        obwl_panel_set_focused_title(name ? name : (active->title ? active->title : active->app_id));
+        if (info) g_object_unref(info);
+    } else {
+        obwl_panel_set_focused_title("");
+    }
 
     gtk_widget_queue_resize(d->box);
     panel_window_queue_content_resize(d->box);
