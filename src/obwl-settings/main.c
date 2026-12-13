@@ -12,6 +12,7 @@
 #include "../common/config.h"
 #include "../common/ipc.h"
 #include "theme-gen.h"
+#include "displays.h"
 #include "wifi.h"
 #include "bluetooth.h"
 #include "audio.h"
@@ -2487,10 +2488,7 @@ static GtkWidget *build_sound_page(void) {
     return page;
 }
 
-// wlr-randr instead of binding wlr-output-management. calls are one shot and
-// the output name has no shell metacharacters so async spawn without a shell
-// is safe
-typedef struct { char *name; } DispCtx;
+typedef struct { char *name; GtkWidget *px, *py; } DispCtx;
 
 static void disp_ctx_free(gpointer p) {
     DispCtx *c = p;
@@ -2551,12 +2549,10 @@ static void save_output(const char *name, const char *key, const char *val) {
 
 static void on_disp_scale(GtkSpinButton *s, gpointer data) {
     DispCtx *c = data;
-    char cmd[256];
-    snprintf(cmd, sizeof(cmd), "wlr-randr --output %s --scale %.2f",
-        c->name, gtk_spin_button_get_value(s));
-    g_spawn_command_line_async(cmd, NULL);
+    double sc = gtk_spin_button_get_value(s);
+    disp_apply(c->name, 0, 0, sc, -1, false, 0, 0);
     char val[16];
-    g_ascii_formatd(val, sizeof(val), "%.2f", gtk_spin_button_get_value(s));
+    g_ascii_formatd(val, sizeof(val), "%.2f", sc);
     save_output(c->name, "scale", val);
 }
 
@@ -2565,52 +2561,73 @@ static void on_disp_mode(GtkDropDown *dd, GParamSpec *p, gpointer data) {
     DispCtx *c = data;
     GtkStringObject *o = gtk_drop_down_get_selected_item(dd);
     if (!o) return;
-    char cmd[256];
-    snprintf(cmd, sizeof(cmd), "wlr-randr --output %s --mode %s",
-        c->name, gtk_string_object_get_string(o));
-    g_spawn_command_line_async(cmd, NULL);
-    save_output(c->name, "mode", gtk_string_object_get_string(o));
+    const char *m = gtk_string_object_get_string(o);
+    int w = 0, h = 0;
+    if (sscanf(m, "%dx%d", &w, &h) == 2)
+        disp_apply(c->name, w, h, 0, -1, false, 0, 0);
+    save_output(c->name, "mode", m);
 }
 
 static void on_disp_enabled(GtkSwitch *sw, GParamSpec *p, gpointer data) {
     (void)p;
     DispCtx *c = data;
-    char cmd[256];
-    snprintf(cmd, sizeof(cmd), "wlr-randr --output %s --%s",
-        c->name, gtk_switch_get_active(sw) ? "on" : "off");
-    g_spawn_command_line_async(cmd, NULL);
-    save_output(c->name, "enable", gtk_switch_get_active(sw) ? "enable" : "disable");
+    bool on = gtk_switch_get_active(sw);
+    disp_apply(c->name, 0, 0, 0, on ? 1 : 0, false, 0, 0);
+    save_output(c->name, "enable", on ? "enable" : "disable");
 }
 
-// controls for one output, modes is a deduped WxH list owned here
-static void displays_add_output(GtkWidget *page, const char *name,
-    GtkStringList *modes, guint cur_mode, double scale, bool enabled)
-{
-    gtk_box_append(GTK_BOX(page), section_header(name));
+static void on_disp_pos(GtkSpinButton *s, gpointer data) {
+    (void)s;
+    DispCtx *c = data;
+    int x = (int)gtk_spin_button_get_value(GTK_SPIN_BUTTON(c->px));
+    int y = (int)gtk_spin_button_get_value(GTK_SPIN_BUTTON(c->py));
+    disp_apply(c->name, 0, 0, 0, -1, true, x, y);
+    char val[32];
+    snprintf(val, sizeof(val), "%d,%d", x, y);
+    save_output(c->name, "position", val);
+}
+
+static void displays_add_output(GtkWidget *page, DispOutput *o, bool multi) {
+    gtk_box_append(GTK_BOX(page), section_header(o->name));
     GtkWidget *g = make_group();
 
-    if (g_list_model_get_n_items(G_LIST_MODEL(modes)) > 0) {
-        GtkWidget *dd = new_dd(G_LIST_MODEL(modes));
-        gtk_drop_down_set_selected(GTK_DROP_DOWN(dd), cur_mode);
-        DispCtx *c = g_new0(DispCtx, 1); c->name = g_strdup(name);
+    if (o->modes && g_list_model_get_n_items(G_LIST_MODEL(o->modes)) > 0) {
+        GtkWidget *dd = new_dd(G_LIST_MODEL(o->modes));
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(dd), o->cur_mode);
+        DispCtx *c = g_new0(DispCtx, 1); c->name = g_strdup(o->name);
         g_object_set_data_full(G_OBJECT(dd), "d", c, disp_ctx_free);
         g_signal_connect(dd, "notify::selected", G_CALLBACK(on_disp_mode), c);
-        group_add(g, srow("Resolution", "Screen resolution", dd, 16));
-    } else {
-        g_object_unref(modes);
+        group_add(g, srow("Resolution", o->desc ? o->desc : "Screen resolution", dd, 16));
     }
 
     GtkWidget *sc = new_spin(0.5, 3.0, 0.25);
     gtk_spin_button_set_digits(GTK_SPIN_BUTTON(sc), 2);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(sc), scale);
-    DispCtx *cs = g_new0(DispCtx, 1); cs->name = g_strdup(name);
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(sc), o->scale);
+    DispCtx *cs = g_new0(DispCtx, 1); cs->name = g_strdup(o->name);
     g_object_set_data_full(G_OBJECT(sc), "d", cs, disp_ctx_free);
     g_signal_connect(sc, "value-changed", G_CALLBACK(on_disp_scale), cs);
     group_add(g, srow("Scale", "Fractional scaling factor", sc, 16));
 
+    if (multi) {
+        GtkWidget *pb = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        GtkWidget *px = new_spin(-15360, 15360, 10);
+        GtkWidget *py = new_spin(-8640, 8640, 10);
+        gtk_spin_button_set_value(GTK_SPIN_BUTTON(px), o->x);
+        gtk_spin_button_set_value(GTK_SPIN_BUTTON(py), o->y);
+        DispCtx *cp = g_new0(DispCtx, 1);
+        cp->name = g_strdup(o->name); cp->px = px; cp->py = py;
+        g_object_set_data_full(G_OBJECT(pb), "d", cp, disp_ctx_free);
+        g_signal_connect(px, "value-changed", G_CALLBACK(on_disp_pos), cp);
+        g_signal_connect(py, "value-changed", G_CALLBACK(on_disp_pos), cp);
+        gtk_box_append(GTK_BOX(pb), px);
+        gtk_box_append(GTK_BOX(pb), gtk_label_new("x"));
+        gtk_box_append(GTK_BOX(pb), py);
+        group_add(g, srow("Position", "Layout offset in pixels", pb, 16));
+    }
+
     GtkWidget *en = gtk_switch_new();
-    gtk_switch_set_active(GTK_SWITCH(en), enabled);
-    DispCtx *ce = g_new0(DispCtx, 1); ce->name = g_strdup(name);
+    gtk_switch_set_active(GTK_SWITCH(en), o->enabled);
+    DispCtx *ce = g_new0(DispCtx, 1); ce->name = g_strdup(o->name);
     g_object_set_data_full(G_OBJECT(en), "d", ce, disp_ctx_free);
     g_signal_connect(en, "notify::active", G_CALLBACK(on_disp_enabled), ce);
     group_add(g, srow("Enabled", "Turn this display on or off", en, 16));
@@ -2670,82 +2687,20 @@ static GtkWidget *build_displays_page(void) {
     group_add(nl_group, srow("Intensity", "Tint strength when enabled", nl_scale, 16));
     gtk_box_append(GTK_BOX(page), nl_group);
 
-    char *out = NULL;
-    int status = 0;
-    gboolean ok = g_spawn_command_line_sync("wlr-randr", &out, NULL, &status, NULL);
-
-    if (!ok || !out || !*out) {
-        GtkWidget *note = gtk_label_new(
-            "Display management needs wlr-randr. Install it to set resolution, "
-            "scale, and arrangement here.");
+    GPtrArray *outs = disp_query();
+    if (!outs || outs->len == 0) {
+        disp_outputs_free(outs);
+        GtkWidget *note = gtk_label_new("No displays found via wlr-output-management.");
         gtk_label_set_wrap(GTK_LABEL(note), true);
         gtk_label_set_xalign(GTK_LABEL(note), 0.0);
         gtk_widget_add_css_class(note, "dim-label");
         gtk_box_append(GTK_BOX(page), note);
-        g_free(out);
         return page;
     }
-
-    char **lines = g_strsplit(out, "\n", -1);
-    g_free(out);
-
-    char *name = NULL;
-    GtkStringList *modes = NULL;
-    guint cur_mode = 0, mode_idx = 0;
-    double scale = 1.0;
-    bool enabled = true;
-
-    for (int i = 0; lines[i]; i++) {
-        char *line = lines[i];
-        bool indented = (line[0] == ' ' || line[0] == '\t');
-
-        if (!indented && line[0] != '\0') {
-            if (name) {
-                displays_add_output(page, name, modes, cur_mode, scale, enabled);
-                g_free(name);
-            }
-            char *sp = strchr(line, ' ');
-            name = sp ? g_strndup(line, sp - line) : g_strdup(line);
-            modes = gtk_string_list_new(NULL);
-            cur_mode = 0; mode_idx = 0; scale = 1.0; enabled = true;
-            continue;
-        }
-
-        char *t = g_strstrip(g_strdup(line));
-        if (g_str_has_prefix(t, "Enabled:")) {
-            enabled = strstr(t, "yes") != NULL;
-        } else if (g_str_has_prefix(t, "Scale:")) {
-            scale = g_ascii_strtod(t + strlen("Scale:"), NULL);
-        } else if (modes && strstr(t, "px,")) {
-            // key on WxH from a line like "1920x1080 px, 60.00 Hz (current)"
-            char *wx = g_strndup(t, strcspn(t, " "));
-            guint n = g_list_model_get_n_items(G_LIST_MODEL(modes));
-            bool dup = false;
-            for (guint k = 0; k < n; k++) {
-                GtkStringObject *o = g_list_model_get_item(G_LIST_MODEL(modes), k);
-                if (strcmp(gtk_string_object_get_string(o), wx) == 0) dup = true;
-                g_object_unref(o);
-            }
-            if (!dup) {
-                gtk_string_list_append(modes, wx);
-                if (strstr(t, "(current)")) cur_mode = mode_idx;
-                mode_idx++;
-            } else if (strstr(t, "(current)")) {
-                for (guint k = 0; k < n; k++) {
-                    GtkStringObject *o = g_list_model_get_item(G_LIST_MODEL(modes), k);
-                    if (strcmp(gtk_string_object_get_string(o), wx) == 0) cur_mode = k;
-                    g_object_unref(o);
-                }
-            }
-            g_free(wx);
-        }
-        g_free(t);
-    }
-    if (name) {
-        displays_add_output(page, name, modes, cur_mode, scale, enabled);
-        g_free(name);
-    }
-    g_strfreev(lines);
+    bool multi = outs->len > 1;
+    for (guint i = 0; i < outs->len; i++)
+        displays_add_output(page, g_ptr_array_index(outs, i), multi);
+    disp_outputs_free(outs);
 
     return page;
 }
