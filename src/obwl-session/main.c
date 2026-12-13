@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <stdbool.h>
+#include "../common/ws-keybinds.h"
 
 /* obwl-session: what a greeter or startx invokes. sets up the env then execs
  * labwc -S obwl-session-children. when labwc exits the child gets SIGTERM
@@ -215,6 +216,7 @@ int main(int argc, char *argv[]) {
             system("obwl-init-config");
         }
         ensure_switcher_keybind(home);
+        ensure_ws_keybinds_file(home);
         ensure_panel_css(home);
     }
 
