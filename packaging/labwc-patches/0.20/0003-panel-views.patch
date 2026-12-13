@@ -1,0 +1,127 @@
+diff --git a/include/animation.h b/include/animation.h
+index b4376db..b5c7e0f 100644
+--- a/include/animation.h
++++ b/include/animation.h
+@@ -9,5 +9,6 @@ struct view;
+ bool animation_fade(struct view *view, bool in);
+ void animation_geometry(struct view *view, struct wlr_box geo);
+ void animation_close(struct view *view);
++void animation_views_sync(struct view *view);
+ 
+ #endif /* LABWC_ANIMATION_H */
+diff --git a/src/animation.c b/src/animation.c
+index 26d45d2..45f17cb 100644
+--- a/src/animation.c
++++ b/src/animation.c
+@@ -2,6 +2,8 @@
+ #include "animation.h"
+ #include <drm_fourcc.h>
+ #include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
+ #include <wlr/render/allocator.h>
+@@ -19,6 +21,7 @@
+ #include "ssd.h"
+ #include "ssd-internal.h"
+ #include "view.h"
++#include "workspaces.h"
+ 
+ #define FADE_MS 160
+ #define SCALE_MS 200
+@@ -461,9 +464,58 @@ start(struct anim *a)
+ 	wl_event_source_timer_update(a->timer, 16);
+ }
+ 
++void
++animation_views_sync(struct view *view)
++{
++	static char prev[8192];
++	const char *rt = getenv("XDG_RUNTIME_DIR");
++	if (!rt || !*rt || !view) {
++		return;
++	}
++	char buf[8192] = "";
++	size_t len = 0;
++	struct view *v;
++	wl_list_for_each(v, &server.views, link) {
++		if (!v->mapped || v->minimized || wlr_box_empty(&v->current)) {
++			continue;
++		}
++		struct border m = v->ssd ? ssd_thickness(v) : (struct border){ 0 };
++		int x = v->current.x - m.left;
++		int y = v->current.y - m.top;
++		int w = v->current.width + m.left + m.right;
++		int h = view_effective_height(v, false) + m.top + m.bottom;
++		int max = v->fullscreen || v->maximized != VIEW_AXIS_NONE;
++		const char *ws = (v->visible_on_all_workspaces || !v->workspace || !v->workspace->name)
++			? "*" : v->workspace->name;
++		const char *out = (v->output && v->output->wlr_output && v->output->wlr_output->name)
++			? v->output->wlr_output->name : "-";
++		if (len + 128 >= sizeof(buf)) {
++			break;
++		}
++		len += (size_t)snprintf(buf + len, sizeof(buf) - len,
++			"%d %d %d %d %d %s\t%s\n", x, y, w, h, max, out, ws);
++	}
++	if (strcmp(buf, prev) == 0) {
++		return;
++	}
++	snprintf(prev, sizeof(prev), "%s", buf);
++
++	char tmp[512], dst[512];
++	snprintf(tmp, sizeof(tmp), "%s/.obwl-views.tmp", rt);
++	snprintf(dst, sizeof(dst), "%s/obwl-views", rt);
++	FILE *f = fopen(tmp, "wb");
++	if (!f) {
++		return;
++	}
++	fwrite(buf, 1, len, f);
++	fclose(f);
++	rename(tmp, dst);
++}
++
+ bool
+ animation_fade(struct view *view, bool in)
+ {
++	animation_views_sync(view);
+ 	if (rc.animations == LAB_ANIMATIONS_NONE || view == finishing) {
+ 		return false;
+ 	}
+@@ -503,6 +555,7 @@ target_frame(struct view *view, struct wlr_box geo)
+ void
+ animation_geometry(struct view *view, struct wlr_box geo)
+ {
++	animation_views_sync(view);
+ 	if (rc.animations != LAB_ANIMATIONS_SCALE || !view->mapped || view->minimized
+ 			|| !view->scene_tree->node.enabled || view->adjusting_for_layout_change
+ 			|| server.input_mode == LAB_INPUT_STATE_RESIZE
+@@ -558,6 +611,7 @@ animation_geometry(struct view *view, struct wlr_box geo)
+ void
+ animation_close(struct view *view)
+ {
++	animation_views_sync(view);
+ 	struct anim *a = find(view);
+ 	if (a) {
+ 		anim_finish(a);
+diff --git a/src/view.c b/src/view.c
+index a2fa1b0..c83f221 100644
+--- a/src/view.c
++++ b/src/view.c
+@@ -567,6 +567,7 @@ view_moved(struct view *view)
+ 	if (rc.resize_indicator && server.grabbed_view == view) {
+ 		resize_indicator_update(view);
+ 	}
++	animation_views_sync(view);
+ }
+ 
+ static void save_last_placement(struct view *view);
+@@ -1590,6 +1591,7 @@ view_move_to_workspace(struct view *view, struct workspace *workspace)
+ 		view->workspace = workspace;
+ 		wlr_scene_node_reparent(&view->scene_tree->node,
+ 			workspace->view_trees[view->layer]);
++		animation_views_sync(view);
+ 	}
+ }
+ 

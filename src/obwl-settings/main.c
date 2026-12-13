@@ -1562,7 +1562,7 @@ static GtkWidget *build_single_panel_group(int idx, toml_table_t *pcfg,
     g_signal_connect_data(ah_sw, "notify::active",
         G_CALLBACK(on_panel_autohide_toggle), ctx_ah, panels_ctx_free, 0);
     group_add(group,
-        srow("Autohide", "Hide off-screen until the pointer touches the edge", ah_sw, 16));
+        srow("Autohide", "Hide when windows are maximized or near the panel", ah_sw, 16));
 
     GtkWidget *pr_dd = dd_new_strings(
         (const char *[]){"Mac: menu, clock in the middle, status",
