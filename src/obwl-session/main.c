@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <stdbool.h>
 
 /* obwl-session: what a greeter or startx invokes. sets up the env then execs
  * labwc -S obwl-session-children. when labwc exits the child gets SIGTERM
@@ -86,21 +87,27 @@ static char *str_replace_block(const char *src, const char *keybind, const char 
     return out;
 }
 
-static void ensure_switcher_keybind(const char *home) {
-    char path[512];
-    snprintf(path, sizeof(path), "%s/.config/labwc/rc.xml", home);
+static char *read_small_file(const char *path) {
     FILE *f = fopen(path, "rb");
-    if (!f) return;
+    if (!f) return NULL;
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
-    if (sz <= 0 || sz > 262144) { fclose(f); return; }
+    if (sz <= 0 || sz > 262144) { fclose(f); return NULL; }
     rewind(f);
     char *buf = malloc((size_t)sz + 1);
     if (!buf || fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
-        free(buf); fclose(f); return;
+        free(buf); fclose(f); return NULL;
     }
     fclose(f);
     buf[sz] = '\0';
+    return buf;
+}
+
+static void ensure_switcher_keybind(const char *home) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/.config/labwc/rc.xml", home);
+    char *buf = read_small_file(path);
+    if (!buf) return;
     if (strstr(buf, "obwl-switcher-toggle")) { free(buf); return; }
 
     char *out = NULL;
@@ -139,6 +146,40 @@ static void ensure_switcher_keybind(const char *home) {
     free(out);
 }
 
+static void ensure_panel_css(const char *home) {
+    char dst[512];
+    snprintf(dst, sizeof(dst), "%s/.config/obwl/panel.css", home);
+    char *buf = read_small_file(dst);
+    if (!buf) return;
+
+    bool stale = strstr(buf, ".taskbar-dot") || !strstr(buf, "panel-taskbar-btn.running")
+        || !strstr(buf, "window.panel popover.background") || strstr(buf, "box-shadow: 0 8px 28px");
+    free(buf);
+    if (!stale) return;
+
+    const char *env_dir = getenv("OBWL_DATA_DIR");
+    char env_src[512] = "";
+    if (env_dir && *env_dir) snprintf(env_src, sizeof(env_src), "%s/obwl/panel.css", env_dir);
+    const char *srcs[] = {
+        env_src[0] ? env_src : NULL,
+        "/usr/local/share/obwl/default-config/obwl/panel.css",
+        "/usr/share/obwl/default-config/obwl/panel.css",
+    };
+    FILE *in = NULL;
+    for (int i = 0; i < 3 && !in; i++)
+        if (srcs[i]) in = fopen(srcs[i], "rb");
+    if (!in) return;
+
+    FILE *out = fopen(dst, "wb");
+    if (out) {
+        char cp[4096];
+        size_t n;
+        while ((n = fread(cp, 1, sizeof(cp), in)) > 0) fwrite(cp, 1, n, out);
+        fclose(out);
+    }
+    fclose(in);
+}
+
 int main(int argc, char *argv[]) {
     (void)argc; (void)argv;
 
@@ -174,6 +215,7 @@ int main(int argc, char *argv[]) {
             system("obwl-init-config");
         }
         ensure_switcher_keybind(home);
+        ensure_panel_css(home);
     }
 
     // exec labwc - -S means labwc will SIGTERM our session-children when it exits

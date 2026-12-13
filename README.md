@@ -2,22 +2,21 @@
 
 A minimal GTK4 floating desktop environment built on [labwc](https://github.com/labwc/labwc).
 
-labwc is Openbox on Wayland - wlroots-based, reads standard `rc.xml`/`menu.xml` config,
-floating window manager, server-side decorations. obwl-de is the shell on top of it.
+labwc is wlroots-based, reads standard `rc.xml`/`menu.xml` config, and handles floating windows and server-side decorations. obwl-de provides the shell on top.
 
 ## Components
 
 | Binary | What it does |
-|--------|-------------|
+|--------|--------------|
 | `obwl-session` | Session entry point - sets up env, execs `labwc -S` |
-| `obwl-session-children` | Supervisor - spawns/respawns all daemons, runs autostart |
-| `obwl-panel` | Modular panel: mac/windows/custom layout, movable to any edge |
-| `obwl-launcher` | App launcher (Super+Space) with fuzzy search |
-| `obwl-wallpaper` | Wallpaper daemon, per-output |
-| `obwl-notify` | Notification daemon (org.freedesktop.Notifications) |
-| `obwl-osd` | Volume/brightness on-screen display |
-| `obwl-idle` | Idle daemon: dim -> lock -> display off -> suspend |
-| `obwl-lock` | Lock screen with PAM auth |
+| `obwl-session-children` | Supervisor - starts/restarts all daemons, runs autostart |
+| `obwl-panel` | Modular panel: mac/windows/custom styles, docks to any edge |
+| `obwl-launcher` | App launcher (`Super+Space`) with fuzzy search |
+| `obwl-wallpaper` | Per-output wallpaper daemon |
+| `obwl-notify` | Notification daemon (`org.freedesktop.Notifications`) |
+| `obwl-osd` | Volume/brightness OSD |
+| `obwl-idle` | Idle daemon: dim -> lock -> DPMS off -> suspend |
+| `obwl-lock` | Screen locker with PAM auth |
 | `obwl-polkit` | Polkit authentication agent |
 | `obwl-settings` | Settings GUI |
 
@@ -31,13 +30,13 @@ meson ninja gcc pkg-config wayland-scanner
 **Required runtime (Arch):**
 ```
 sudo pacman -S labwc gtk4 gtk4-layer-shell wayland wayland-protocols \
-    pipewire wireplumber networkmanager polkit libpam glib2 pango cairo \
+    pipewire wireplumber networkmanager polkit pam glib2 pango cairo \
     inter-font noto-fonts-emoji
 ```
 
 **Optional but expected:**
 ```
-sudo pacman -S grim slurp wl-clipboard wlopm wlr-randr brightnessctl foot power-profiles-daemon
+sudo pacman -S grim slurp wl-clipboard wlopm brightnessctl foot power-profiles-daemon
 ```
 
 `gtk4-layer-shell` is required - install it before building:
@@ -53,7 +52,7 @@ sudo make install
 ```
 
 Use `make PREFIX=/usr` for a different prefix and `sudo make uninstall` to remove it.
-The Makefile just wraps meson, so `meson setup build && ninja -C build` still works.
+The Makefile wraps meson, so `meson setup build && ninja -C build` works too.
 
 ## Testing without installing
 
@@ -62,13 +61,13 @@ Run a nested session inside your current Wayland compositor:
 ./scripts/dev-run.sh --build
 ```
 
-This uses `WLR_BACKENDS=wayland` to nest labwc inside your existing session.
+This uses `WLR_BACKENDS=wayland` to run labwc nested inside your existing session.
 
 ## First login
 
-1. Install and enable your greeter (greetd, SDDM, ly, etc.)
+1. Install and enable a greeter (greetd, SDDM, ly, etc.)
 2. `sudo make install` adds the session to `/usr/share/wayland-sessions/`
-3. Select "obwl" from the greeter's session picker
+3. Select `obwl` in your greeter
 
 ## Configuration
 
@@ -79,15 +78,15 @@ Config lives in `~/.config/obwl/`. Copy defaults from:
 
 Key files:
 - `~/.config/obwl/panel.toml` - panel position, layout preset, module options
-- `~/.config/obwl/theme.toml` - color tokens, fonts
-- `~/.config/labwc/rc.xml` - WM keybinds, window rules, theme name
+- `~/.config/obwl/theme.toml` - colours and fonts
+- `~/.config/labwc/rc.xml` - WM keybinds, window rules, labwc theme
 - `~/.config/labwc/environment` - session env overrides
 
-## Font rendering
+## Fonts
 
-obwl ships a fontconfig snippet at `data/default-config/fontconfig/99-obwl-rendering.conf`
-that enables LCD subpixel antialiasing with light hinting (the closest you can get to
-macOS rendering on Linux without patching freetype).
+obwl ships `data/default-config/fontconfig/99-obwl-rendering.conf` for LCD subpixel
+anti-aliasing with light hinting (close to macOS font rendering on Linux without
+patching freetype).
 
 Install it:
 ```sh
@@ -97,23 +96,23 @@ cp /usr/share/obwl/default-config/fontconfig/99-obwl-rendering.conf \
 fc-cache -f
 ```
 
-Recommended fonts for the best rendering:
+Recommended fonts:
 - **UI:** `inter-font` (AUR) or Inter from rsms.me
-- **Mono:** `ttf-jetbrains-mono-nerd` 
+- **Mono:** `ttf-jetbrains-mono-nerd`
 - **Emoji:** `noto-fonts-emoji`
 
 ## GPU acceleration
 
-The session sets `GSK_RENDERER=ngl` for all GTK4 components. NGL is GTK4's
-OpenGL renderer that keeps glyph caches and UI elements on the GPU.
+The session sets `GSK_RENDERER=ngl` for GTK4 components. NGL is GTK4's OpenGL
+renderer that keeps glyph caches and UI elements on the GPU.
 
-labwc uses wlroots which picks GLES2 by default. To try Vulkan:
+labwc uses wlroots, which defaults to GLES2. To try Vulkan:
 ```sh
 # in ~/.config/labwc/environment:
 WLR_RENDERER=vulkan
 ```
 
-Verify both are working:
+Verify both:
 ```sh
 GSK_DEBUG=renderer obwl-panel 2>&1 | grep -i renderer
 ```
@@ -125,7 +124,7 @@ obwl-wallpaper --set /path/to/image.jpg fill
 # modes: fill fit center tile
 ```
 
-Or use the Settings app (Appearance page).
+Or set it from Settings (Appearance).
 
 ## Panel layout
 
@@ -141,20 +140,20 @@ Two built-in presets in `panel.toml`:
 [start] [window-list] ..................... [tray] [clock] [battery] [volume]
 ```
 
-Switch via Settings > Panel > Layout, or edit `preset = "mac"` in `panel.toml`.
-The panel reads the change and reloads without restarting.
+Change it in Settings > Panel > Layout, or edit `preset = "mac"` in `panel.toml`.
+The panel picks up changes and reloads live.
 
-Move to any edge with `edge = "top|bottom|left|right"`.
+Move it to any edge with `edge = "top|bottom|left|right"`.
 
-## Architecture notes
+## Architecture
 
-All components talk via DBus session bus. Component names:
-- `org.obwl.Panel` - Reload()
-- `org.obwl.Launcher` - Toggle(), Show(), Hide()
-- `org.obwl.Wallpaper` - Set(path, mode), GetImage()
-- `org.obwl.Osd` - Show(icon, value)
-- `org.freedesktop.Notifications` - standard spec
+Components talk over the session D-Bus:
+- `org.obwl.Panel` - `Reload()`, `SetTheme(name)`
+- `org.obwl.Launcher` - `Toggle()`, `Show()`, `Hide()`
+- `org.obwl.Wallpaper` - `Set(path, mode)`, `GetImage()`
+- `org.obwl.Osd` - `Show(icon, value)`
+- `org.freedesktop.Notifications` - standard desktop notifications
 
-labwc configuration is in `~/.config/labwc/`. All changes to keybinds/theme
-in the Settings app write to both `~/.config/obwl/` (human-readable TOML)
-and `~/.config/labwc/rc.xml`, then call `labwc -r` to apply live.
+labwc config lives in `~/.config/labwc/`. Keybind and theme changes in Settings
+write to both `~/.config/obwl/` (TOML) and `~/.config/labwc/rc.xml`, then run
+`labwc -r` to apply them live.

@@ -26,12 +26,6 @@ static const char SETTINGS_CSS[] =
     ".title-2 { font-weight: 800; font-size: 20px; }"
     ".heading { font-weight: 700; font-size: 14px; color: alpha(@theme_fg_color, 0.90); }"
     // the gtk theme owns sidebar and list surfaces so keep only app layout here
-    ".settings-card {"
-    "  background-color: mix(@theme_bg_color, @theme_fg_color, 0.04);"
-    "  border: 1px solid alpha(@theme_fg_color, 0.08);"
-    "  border-radius: 12px;"
-    "  padding: 6px;"
-    "}"
     ".home-hero { border-radius: 14px; }"
     ".nav-sep { margin: 6px 16px; background-color: alpha(@theme_fg_color, 0.08); }"
     ".dim-label {"
@@ -2424,12 +2418,8 @@ static GtkWidget *build_network_page(void) {
     gtk_widget_set_margin_bottom(title, 16);
     gtk_box_append(GTK_BOX(page), title);
 
-    GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_add_css_class(card, "settings-card");
-    WifiPanel *wifi = wifi_panel_new();
-    gtk_box_append(GTK_BOX(card), wifi_panel_get_widget(wifi));
-    wifi_panel_expand(wifi);  // a settings page has room for the full list
-    gtk_box_append(GTK_BOX(page), card);
+    WifiPanel *wifi = wifi_panel_new_flat();
+    gtk_box_append(GTK_BOX(page), wifi_panel_get_widget(wifi));
     return page;
 }
 
@@ -2446,12 +2436,8 @@ static GtkWidget *build_bluetooth_page(void) {
     gtk_widget_set_margin_bottom(title, 16);
     gtk_box_append(GTK_BOX(page), title);
 
-    GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_add_css_class(card, "settings-card");
-    BluetoothPanel *bt = bluetooth_panel_new();
-    gtk_box_append(GTK_BOX(card), bluetooth_panel_get_widget(bt));
-    bluetooth_panel_expand(bt);
-    gtk_box_append(GTK_BOX(page), card);
+    BluetoothPanel *bt = bluetooth_panel_new_flat();
+    gtk_box_append(GTK_BOX(page), bluetooth_panel_get_widget(bt));
     return page;
 }
 
@@ -2850,6 +2836,7 @@ static GtkWidget *build_home_page(void) {
     G_GNUC_END_IGNORE_DEPRECATIONS
     config_free(wcfg);
     gtk_picture_set_content_fit(GTK_PICTURE(hero), GTK_CONTENT_FIT_COVER);
+    gtk_picture_set_can_shrink(GTK_PICTURE(hero), true);
     gtk_widget_set_size_request(hero, -1, 200);
     gtk_widget_add_css_class(hero, "home-hero");
     gtk_widget_set_overflow(hero, GTK_OVERFLOW_HIDDEN);
@@ -3113,16 +3100,10 @@ static void app_activate(GtkApplication *app, gpointer data) {
     GtkWidget *content_scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(content_scroll),
         GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    // clamp to a centered column so pages and the reused wifi/bt panels
-    // don't stretch on a wide window. the scrolled window forces its child
-    // to viewport width so the clamp fills and the stack centers inside
-    gtk_widget_set_halign(stack, GTK_ALIGN_CENTER);
-    gtk_widget_set_hexpand(stack, false);
+    gtk_widget_set_hexpand(stack, true);
+    gtk_widget_set_vexpand(stack, true);
     gtk_widget_set_size_request(stack, 560, -1);
-    GtkWidget *clamp = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_set_hexpand(clamp, true);
-    gtk_box_append(GTK_BOX(clamp), stack);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(content_scroll), clamp);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(content_scroll), stack);
     gtk_widget_set_vexpand(content_scroll, true);
     gtk_widget_set_hexpand(content_scroll, true);
 

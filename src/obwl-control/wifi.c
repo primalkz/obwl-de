@@ -344,6 +344,7 @@ static void refresh_ap_list(WifiPanel *p) {
         GtkWidget *row = build_ap_row(p, e->ap, e->active);
         gtk_list_box_append(GTK_LIST_BOX(p->ap_list), row);
     }
+    gtk_widget_set_visible(p->ap_list, entries->len > 0);
 
     g_ptr_array_free(entries, true);
 }
@@ -415,9 +416,13 @@ static gboolean on_wifi_toggle(GtkSwitch *sw, gboolean state, gpointer data) {
             nm_client_wireless_set_enabled(p->client, false);
             G_GNUC_END_IGNORE_DEPRECATIONS
         }
-        gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
-        if (p->expand_btn) {
-            gtk_button_set_icon_name(GTK_BUTTON(p->expand_btn), "pan-end-symbolic");
+        if (p->reveal) {
+            gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
+            if (p->expand_btn)
+                gtk_button_set_icon_name(GTK_BUTTON(p->expand_btn), "pan-end-symbolic");
+        } else {
+            gtk_revealer_set_reveal_child(GTK_REVEALER(p->pw_reveal), false);
+            gtk_widget_set_visible(p->ap_list, false);
         }
     }
     return false;
@@ -441,7 +446,7 @@ static void on_toggle_expanded(GtkButton *btn, gpointer data) {
 static void wifi_set_unavailable(WifiPanel *p) {
     gtk_label_set_text(GTK_LABEL(p->status_lbl), "Unavailable");
     gtk_widget_set_sensitive(p->sw, false);
-    gtk_widget_set_sensitive(p->expand_btn, false);
+    if (p->expand_btn) gtk_widget_set_sensitive(p->expand_btn, false);
 }
 
 static void on_client_ready(GObject *src, GAsyncResult *res, gpointer data) {
@@ -469,6 +474,9 @@ static void on_client_ready(GObject *src, GAsyncResult *res, gpointer data) {
     bool wifi_enabled = nm_client_wireless_get_enabled(p->client);
     gtk_switch_set_active(GTK_SWITCH(p->sw), wifi_enabled);
     update_status(p);
+    refresh_ap_list(p);
+    if (!p->reveal && wifi_enabled)
+        nm_device_wifi_request_scan_async(p->device, NULL, NULL, NULL);
 
     p->ap_added_id   = g_signal_connect(p->device, "access-point-added",
         G_CALLBACK(on_ap_added), p);
@@ -481,14 +489,14 @@ static void on_client_ready(GObject *src, GAsyncResult *res, gpointer data) {
         G_CALLBACK(on_device_state_changed), p);
 }
 
-WifiPanel *wifi_panel_new(void) {
+static WifiPanel *wifi_panel_create(bool flat) {
     WifiPanel *p = g_new0(WifiPanel, 1);
 
     p->root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 
     p->toggle_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_widget_set_margin_start(p->toggle_row, 14);
-    gtk_widget_set_margin_end(p->toggle_row, 14);
+    gtk_widget_set_margin_start(p->toggle_row, flat ? 16 : 14);
+    gtk_widget_set_margin_end(p->toggle_row, flat ? 16 : 14);
     gtk_widget_set_margin_top(p->toggle_row, 10);
     gtk_widget_set_margin_bottom(p->toggle_row, 10);
 
@@ -510,32 +518,44 @@ WifiPanel *wifi_panel_new(void) {
     gtk_box_append(GTK_BOX(label_col), p->status_lbl);
     gtk_box_append(GTK_BOX(p->toggle_row), label_col);
 
-    GtkWidget *expand_btn = gtk_button_new_from_icon_name("pan-end-symbolic");
-    gtk_widget_add_css_class(expand_btn, "flat");
-    gtk_widget_add_css_class(expand_btn, "circular");
-    gtk_widget_set_valign(expand_btn, GTK_ALIGN_CENTER);
-    p->expand_btn = expand_btn;
-    g_signal_connect(expand_btn, "clicked", G_CALLBACK(on_toggle_expanded), p);
-    gtk_box_append(GTK_BOX(p->toggle_row), expand_btn);
+    if (!flat) {
+        GtkWidget *expand_btn = gtk_button_new_from_icon_name("pan-end-symbolic");
+        gtk_widget_add_css_class(expand_btn, "flat");
+        gtk_widget_add_css_class(expand_btn, "circular");
+        gtk_widget_set_valign(expand_btn, GTK_ALIGN_CENTER);
+        p->expand_btn = expand_btn;
+        g_signal_connect(expand_btn, "clicked", G_CALLBACK(on_toggle_expanded), p);
+        gtk_box_append(GTK_BOX(p->toggle_row), expand_btn);
+    }
 
     p->sw = gtk_switch_new();
     gtk_widget_set_valign(p->sw, GTK_ALIGN_CENTER);
     g_signal_connect(p->sw, "state-set", G_CALLBACK(on_wifi_toggle), p);
     gtk_box_append(GTK_BOX(p->toggle_row), p->sw);
 
-    gtk_box_append(GTK_BOX(p->root), p->toggle_row);
+    if (flat) {
+        GtkWidget *hdr_card = gtk_list_box_new();
+        gtk_list_box_set_selection_mode(GTK_LIST_BOX(hdr_card), GTK_SELECTION_NONE);
+        gtk_widget_add_css_class(hdr_card, "boxed-list");
+        gtk_list_box_append(GTK_LIST_BOX(hdr_card), p->toggle_row);
+        gtk_box_append(GTK_BOX(p->root), hdr_card);
 
-    // starts collapsed so the panel doesn't overflow the screen
-    p->reveal = gtk_revealer_new();
-    gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
-    gtk_revealer_set_transition_type(GTK_REVEALER(p->reveal),
-        GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
-    gtk_revealer_set_transition_duration(GTK_REVEALER(p->reveal), 200);
+        GtkWidget *sec = gtk_label_new("Networks");
+        gtk_widget_add_css_class(sec, "heading");
+        gtk_widget_set_halign(sec, GTK_ALIGN_START);
+        gtk_widget_set_margin_top(sec, 16);
+        gtk_widget_set_margin_bottom(sec, 4);
+        gtk_box_append(GTK_BOX(p->root), sec);
+    } else {
+        gtk_box_append(GTK_BOX(p->root), p->toggle_row);
+    }
 
     GtkWidget *list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget *pw_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_widget_set_margin_start(pw_box, 10);
-    gtk_widget_set_margin_end(pw_box, 10);
+    if (!flat) {
+        gtk_widget_set_margin_start(pw_box, 10);
+        gtk_widget_set_margin_end(pw_box, 10);
+    }
     gtk_widget_set_margin_bottom(pw_box, 8);
     p->pw_title = gtk_label_new(NULL);
     gtk_label_set_xalign(GTK_LABEL(p->pw_title), 0);
@@ -558,25 +578,41 @@ WifiPanel *wifi_panel_new(void) {
     p->ap_list = gtk_list_box_new();
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(p->ap_list), GTK_SELECTION_NONE);
     gtk_widget_add_css_class(p->ap_list, "boxed-list");
-    gtk_widget_set_margin_start(p->ap_list, 10);
-    gtk_widget_set_margin_end(p->ap_list, 10);
-    gtk_widget_set_margin_bottom(p->ap_list, 6);
+    gtk_widget_set_visible(p->ap_list, false);
     g_signal_connect(p->ap_list, "row-activated", G_CALLBACK(on_ap_clicked), p);
-    // past ~7 networks scroll instead of pushing the panel off screen
-    GtkWidget *ap_scroll = gtk_scrolled_window_new();
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(ap_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(ap_scroll), 280);
-    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(ap_scroll), true);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(ap_scroll), p->ap_list);
-    gtk_box_append(GTK_BOX(list_box), ap_scroll);
-    gtk_revealer_set_child(GTK_REVEALER(p->reveal), list_box);
-    gtk_box_append(GTK_BOX(p->root), p->reveal);
+
+    if (flat) {
+        gtk_box_append(GTK_BOX(list_box), p->ap_list);
+        gtk_box_append(GTK_BOX(p->root), list_box);
+    } else {
+        gtk_widget_set_margin_start(p->ap_list, 10);
+        gtk_widget_set_margin_end(p->ap_list, 10);
+        gtk_widget_set_margin_bottom(p->ap_list, 6);
+        // starts collapsed so the panel doesn't overflow the screen
+        p->reveal = gtk_revealer_new();
+        gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
+        gtk_revealer_set_transition_type(GTK_REVEALER(p->reveal),
+            GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
+        gtk_revealer_set_transition_duration(GTK_REVEALER(p->reveal), 200);
+        // past ~7 networks scroll instead of pushing the panel off screen
+        GtkWidget *ap_scroll = gtk_scrolled_window_new();
+        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(ap_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+        gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(ap_scroll), 280);
+        gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(ap_scroll), true);
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(ap_scroll), p->ap_list);
+        gtk_box_append(GTK_BOX(list_box), ap_scroll);
+        gtk_revealer_set_child(GTK_REVEALER(p->reveal), list_box);
+        gtk_box_append(GTK_BOX(p->root), p->reveal);
+    }
 
     // async so the ui isn't blocked
     nm_client_new_async(NULL, on_client_ready, p);
 
     return p;
 }
+
+WifiPanel *wifi_panel_new(void) { return wifi_panel_create(false); }
+WifiPanel *wifi_panel_new_flat(void) { return wifi_panel_create(true); }
 
 GtkWidget *wifi_panel_get_widget(WifiPanel *p) { return p->root; }
 

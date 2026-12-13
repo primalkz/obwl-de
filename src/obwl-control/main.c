@@ -23,6 +23,7 @@ static const char CONTROL_CSS[] =
     "  background: none; background-image: none; border: none; box-shadow: none; outline: none;"
     "}"
     "window.obwl-control popover > contents, window.obwl-control popover.background > contents,"
+    "window.obwl-control popover.menu > contents, window.obwl-control popover.menu.background > contents,"
     "window.obwl-control popover > arrow, window.obwl-control popover.background > arrow,"
     "window.obwl-control dropdown > popover.menu.background > contents {"
     "  box-shadow: none;"

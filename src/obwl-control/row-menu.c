@@ -5,6 +5,7 @@ static void build(GtkMenuButton *mb, gpointer data) {
     gtk_widget_set_size_request(box, 220, -1);
     ((RowMenuFill)g_object_get_data(G_OBJECT(mb), "fill"))(box, data);
     GtkWidget *pop = gtk_popover_new();
+    gtk_popover_set_has_arrow(GTK_POPOVER(pop), false);
     gtk_popover_set_child(GTK_POPOVER(pop), box);
     gtk_menu_button_set_popover(mb, pop);
 }

@@ -244,6 +244,7 @@ static void populate_device_list(BluetoothPanel *p, GVariant *managed_objects) {
             if (pass == 0 && !connected) connected = d->name;
         }
     }
+    gtk_widget_set_visible(p->dev_list, devices->len > 0);
     set_status(p, connected);
     g_ptr_array_free(devices, true);
 }
@@ -329,13 +330,16 @@ static gboolean on_bt_toggle(GtkSwitch *sw, gboolean state, gpointer data) {
 
     p->powered = state;
     set_status(p, NULL);
-    if (!state) {
-        gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
-        if (p->expand_btn) {
-            gtk_button_set_icon_name(GTK_BUTTON(p->expand_btn), "pan-end-symbolic");
+    if (p->reveal) {
+        if (!state) {
+            gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
+            if (p->expand_btn)
+                gtk_button_set_icon_name(GTK_BUTTON(p->expand_btn), "pan-end-symbolic");
         }
+    } else {
+        set_scanning(p, state);
+        if (!state) gtk_widget_set_visible(p->dev_list, false);
     }
-    // keep list collapsed by default; user expands explicitly with the arrow
 
     if (state) refresh_device_list(p);
     return false;
@@ -359,7 +363,7 @@ static void on_expand_clicked(GtkButton *btn, gpointer data) {
 static void bt_set_unavailable(BluetoothPanel *p) {
     gtk_label_set_text(GTK_LABEL(p->status_lbl), "Unavailable");
     gtk_widget_set_sensitive(p->sw, false);
-    gtk_widget_set_sensitive(p->expand_btn, false);
+    if (p->expand_btn) gtk_widget_set_sensitive(p->expand_btn, false);
 }
 
 static void on_managed_objects_for_init(GObject *src, GAsyncResult *res, gpointer data) {
@@ -387,6 +391,7 @@ static void on_managed_objects_for_init(GObject *src, GAsyncResult *res, gpointe
             p->powered = dict_bool(adapter, "Powered");
             gtk_switch_set_active(GTK_SWITCH(p->sw), p->powered);
             refresh_device_list(p);
+            if (!p->reveal && p->powered) set_scanning(p, true);
             g_variant_unref(adapter);
         }
         g_variant_unref(ifaces);
@@ -414,13 +419,13 @@ static void init_adapter(BluetoothPanel *p) {
         2000, NULL, on_managed_objects_for_init, p);
 }
 
-BluetoothPanel *bluetooth_panel_new(void) {
+static BluetoothPanel *bluetooth_panel_create(bool flat) {
     BluetoothPanel *p = g_new0(BluetoothPanel, 1);
     p->root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 
     GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_widget_set_margin_start(hdr, 14);
-    gtk_widget_set_margin_end(hdr, 14);
+    gtk_widget_set_margin_start(hdr, flat ? 16 : 14);
+    gtk_widget_set_margin_end(hdr, flat ? 16 : 14);
     gtk_widget_set_margin_top(hdr, 10);
     gtk_widget_set_margin_bottom(hdr, 10);
 
@@ -441,41 +446,61 @@ BluetoothPanel *bluetooth_panel_new(void) {
     gtk_box_append(GTK_BOX(label_col), p->status_lbl);
     gtk_box_append(GTK_BOX(hdr), label_col);
 
-    GtkWidget *expand_btn = gtk_button_new_from_icon_name("pan-end-symbolic");
-    gtk_widget_add_css_class(expand_btn, "flat");
-    gtk_widget_add_css_class(expand_btn, "circular");
-    gtk_widget_set_valign(expand_btn, GTK_ALIGN_CENTER);
-    p->expand_btn = expand_btn;
-    g_signal_connect(expand_btn, "clicked", G_CALLBACK(on_expand_clicked), p);
-    gtk_box_append(GTK_BOX(hdr), expand_btn);
+    if (!flat) {
+        GtkWidget *expand_btn = gtk_button_new_from_icon_name("pan-end-symbolic");
+        gtk_widget_add_css_class(expand_btn, "flat");
+        gtk_widget_add_css_class(expand_btn, "circular");
+        gtk_widget_set_valign(expand_btn, GTK_ALIGN_CENTER);
+        p->expand_btn = expand_btn;
+        g_signal_connect(expand_btn, "clicked", G_CALLBACK(on_expand_clicked), p);
+        gtk_box_append(GTK_BOX(hdr), expand_btn);
+    }
 
     p->sw = gtk_switch_new();
     gtk_widget_set_valign(p->sw, GTK_ALIGN_CENTER);
     g_signal_connect(p->sw, "state-set", G_CALLBACK(on_bt_toggle), p);
     gtk_box_append(GTK_BOX(hdr), p->sw);
-    gtk_box_append(GTK_BOX(p->root), hdr);
-
-    p->reveal = gtk_revealer_new();
-    gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
-    gtk_revealer_set_transition_type(GTK_REVEALER(p->reveal),
-        GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
-    gtk_revealer_set_transition_duration(GTK_REVEALER(p->reveal), 200);
 
     p->dev_list = gtk_list_box_new();
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(p->dev_list), GTK_SELECTION_NONE);
     gtk_widget_add_css_class(p->dev_list, "boxed-list");
-    gtk_widget_set_margin_start(p->dev_list, 10);
-    gtk_widget_set_margin_end(p->dev_list, 10);
-    gtk_widget_set_margin_bottom(p->dev_list, 6);
+    gtk_widget_set_visible(p->dev_list, false);
     g_signal_connect(p->dev_list, "row-activated", G_CALLBACK(on_dev_row_activated), p);
-    // nearby devices can run long so scroll like the wifi list
-    GtkWidget *dev_scroll = gtk_scrolled_window_new();
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(dev_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(dev_scroll), 280);
-    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(dev_scroll), true);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(dev_scroll), p->dev_list);
-    gtk_revealer_set_child(GTK_REVEALER(p->reveal), dev_scroll);
-    gtk_box_append(GTK_BOX(p->root), p->reveal);
+
+    if (flat) {
+        GtkWidget *hdr_card = gtk_list_box_new();
+        gtk_list_box_set_selection_mode(GTK_LIST_BOX(hdr_card), GTK_SELECTION_NONE);
+        gtk_widget_add_css_class(hdr_card, "boxed-list");
+        gtk_list_box_append(GTK_LIST_BOX(hdr_card), hdr);
+        gtk_box_append(GTK_BOX(p->root), hdr_card);
+
+        GtkWidget *sec = gtk_label_new("Devices");
+        gtk_widget_add_css_class(sec, "heading");
+        gtk_widget_set_halign(sec, GTK_ALIGN_START);
+        gtk_widget_set_margin_top(sec, 16);
+        gtk_widget_set_margin_bottom(sec, 4);
+        gtk_box_append(GTK_BOX(p->root), sec);
+        gtk_box_append(GTK_BOX(p->root), p->dev_list);
+    } else {
+        gtk_box_append(GTK_BOX(p->root), hdr);
+        p->reveal = gtk_revealer_new();
+        gtk_revealer_set_reveal_child(GTK_REVEALER(p->reveal), false);
+        gtk_revealer_set_transition_type(GTK_REVEALER(p->reveal),
+            GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
+        gtk_revealer_set_transition_duration(GTK_REVEALER(p->reveal), 200);
+
+        gtk_widget_set_margin_start(p->dev_list, 10);
+        gtk_widget_set_margin_end(p->dev_list, 10);
+        gtk_widget_set_margin_bottom(p->dev_list, 6);
+        // nearby devices can run long so scroll like the wifi list
+        GtkWidget *dev_scroll = gtk_scrolled_window_new();
+        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(dev_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+        gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(dev_scroll), 280);
+        gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(dev_scroll), true);
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(dev_scroll), p->dev_list);
+        gtk_revealer_set_child(GTK_REVEALER(p->reveal), dev_scroll);
+        gtk_box_append(GTK_BOX(p->root), p->reveal);
+    }
 
     GError *err = NULL;
     p->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &err);
@@ -487,6 +512,9 @@ BluetoothPanel *bluetooth_panel_new(void) {
 
     return p;
 }
+
+BluetoothPanel *bluetooth_panel_new(void) { return bluetooth_panel_create(false); }
+BluetoothPanel *bluetooth_panel_new_flat(void) { return bluetooth_panel_create(true); }
 
 GtkWidget *bluetooth_panel_get_widget(BluetoothPanel *p) { return p->root; }
 
