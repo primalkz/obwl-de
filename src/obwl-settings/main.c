@@ -544,12 +544,52 @@ static void fill_ws_names(int n) {
     g_free(inner);
 }
 
+static void ensure_ws_keybinds(int n) {
+    const char *home = getenv("HOME") ?: "/tmp";
+    char path[512];
+    snprintf(path, sizeof(path), "%s/.config/labwc/rc.xml", home);
+    char *rc = NULL;
+    if (!g_file_get_contents(path, &rc, NULL, NULL)) return;
+
+    GString *out = g_string_new(rc);
+    g_free(rc);
+    char *close = strstr(out->str, "</keyboard>");
+    if (!close) { g_string_free(out, true); return; }
+
+    GString *ins = g_string_new("");
+    static const char * const act[] = {"GoToDesktop", "SendToDesktop"};
+    static const char * const pre[] = {"W-", "W-S-"};
+    for (int a = 0; a < 2; a++) {
+        for (int i = 1; i <= n && i <= 10; i++) {
+            char k[16], needle[48];
+            snprintf(k, sizeof(k), "%s%d", pre[a], i % 10);
+            snprintf(needle, sizeof(needle), "key=\"%s\"", k);
+            if (!strstr(out->str, needle))
+                g_string_append_printf(ins,
+                    "    <keybind key=\"%s\">\n"
+                    "      <action name=\"%s\" to=\"%d\" />\n"
+                    "    </keybind>\n", k, act[a], i);
+        }
+    }
+    if (ins->len) {
+        gsize pos = close - out->str;
+        while (pos > 0 && out->str[pos - 1] == ' ') pos--;
+        g_string_insert(out, pos, ins->str);
+        g_file_set_contents(path, out->str, -1, NULL);
+        g_spawn_command_line_async("labwc -r", NULL);
+    }
+    g_string_free(ins, true);
+    g_string_free(out, true);
+}
+
 static void on_ws_count_changed(GtkSpinButton *s, gpointer d) {
     (void)d;
+    int n = gtk_spin_button_get_value_as_int(s);
     char buf[8];
-    snprintf(buf, sizeof(buf), "%d", (int)gtk_spin_button_get_value(s));
+    snprintf(buf, sizeof(buf), "%d", n);
     rc_xml_set_tag("number", buf);
-    fill_ws_names(gtk_spin_button_get_value_as_int(s));
+    ensure_ws_keybinds(n);
+    fill_ws_names(n);
     save_ws_names(NULL);
 }
 
@@ -1830,13 +1870,15 @@ static GtkWidget *build_desktop_page(void) {
     GtkWidget *g1 = make_group();
 
     char *ws_str = rc_xml_get_tag("number", "4");
+    int ws_n = atoi(ws_str);
     GtkWidget *ws_spin = new_spin(1, 10, 1);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(ws_spin), atoi(ws_str));
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(ws_spin), ws_n);
     g_free(ws_str);
+    ensure_ws_keybinds(ws_n);
     g_signal_connect(ws_spin, "value-changed",
         G_CALLBACK(on_ws_count_changed), NULL);
     group_add(g1, srow("Number of Workspaces",
-        "Applies immediately - switch with Super+1..4",
+        "Applies immediately - switch with Super+1..9, 0",
         ws_spin, 16));
 
     gtk_box_append(GTK_BOX(page), g1);
