@@ -111,8 +111,8 @@ static const char PANEL_CSS_FALLBACK[] =
 
     ".panel-tray { padding: 0 2px; }"
     ".panel-tray-item { border-radius: 5px; padding: 2px 4px; }"
-    ".panel-tray-item:hover { background-color: alpha(#ffffff, 0.12); }"
-    ".panel-tray-item image { color: #f2f2f7; }"
+    ".panel-tray-item:hover { background-color: alpha(@theme_fg_color, 0.10); }"
+    ".panel-tray-item image { color: @theme_fg_color; -gtk-icon-style: symbolic; }"
     ;
 
 typedef struct {

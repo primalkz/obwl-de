@@ -24,6 +24,7 @@ typedef struct {
     guint            new_icon_sub;
     guint            new_status_sub;
     GCancellable    *cancel;  // cancelled before free to stop in-flight icon fetches
+    char            *pending_icon;
 } TrayItem;
 
 typedef struct {
@@ -51,6 +52,7 @@ static gboolean tray_item_do_free(gpointer p) {
     TrayItem *item = p;
     g_free(item->service);
     g_free(item->sni_path);
+    g_free(item->pending_icon);
     g_free(item);
     return G_SOURCE_REMOVE;
 }
@@ -164,47 +166,121 @@ static void on_icon_pixmap_ready(GObject *src, GAsyncResult *res, gpointer data)
     g_variant_unref(r);
 }
 
-static void on_icon_name_ready(GObject *src, GAsyncResult *res, gpointer data) {
+static void fetch_pixmap(TrayItem *item) {
+    if (!item->cancel || g_cancellable_is_cancelled(item->cancel)) return;
+    g_dbus_connection_call(item->bus,
+        item->service, item->sni_path, DBUS_PROP, "Get",
+        g_variant_new("(ss)", SNI_IFACE, "IconPixmap"),
+        G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, 500, item->cancel,
+        on_icon_pixmap_ready, item);
+}
+
+static bool set_icon_from_name(TrayItem *item, GtkIconTheme *theme, const char *name) {
+    if (!name || !*name) return false;
+    if (name[0] == '/' && g_file_test(name, G_FILE_TEST_EXISTS)) {
+        gtk_image_set_from_file(GTK_IMAGE(item->icon_img), name);
+        gtk_image_set_pixel_size(GTK_IMAGE(item->icon_img), 16);
+        return true;
+    }
+    char *sym = g_strconcat(name, "-symbolic", NULL);
+    const char *use = gtk_icon_theme_has_icon(theme, name) ? name
+        : gtk_icon_theme_has_icon(theme, sym) ? sym : NULL;
+    if (use) {
+        gtk_image_set_from_icon_name(GTK_IMAGE(item->icon_img), use);
+        gtk_image_set_pixel_size(GTK_IMAGE(item->icon_img), 16);
+    }
+    g_free(sym);
+    return use != NULL;
+}
+
+static void on_theme_path_ready(GObject *src, GAsyncResult *res, gpointer data) {
     TrayItem *item = data;
     GError *err = NULL;
     GVariant *r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
-    if (err) { g_error_free(err); return; }
+    if (err) {
+        bool cancelled = g_error_matches(err, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+        g_error_free(err);
+        if (!cancelled) fetch_pixmap(item);
+        return;
+    }
     if (!item->cancel || g_cancellable_is_cancelled(item->cancel)) {
         if (r) g_variant_unref(r);
         return;
     }
+    bool done = false;
+    if (r) {
+        GVariant *inner = NULL;
+        g_variant_get(r, "(v)", &inner);
+        if (inner && g_variant_is_of_type(inner, G_VARIANT_TYPE_STRING) && item->pending_icon) {
+            const char *dir = g_variant_get_string(inner, NULL);
+            if (*dir) {
+                const char *exts[] = {"png", "svg"};
+                for (int i = 0; i < 2 && !done; i++) {
+                    char *fp = g_strdup_printf("%s/%s.%s", dir, item->pending_icon, exts[i]);
+                    if (g_file_test(fp, G_FILE_TEST_EXISTS)) {
+                        gtk_image_set_from_file(GTK_IMAGE(item->icon_img), fp);
+                        gtk_image_set_pixel_size(GTK_IMAGE(item->icon_img), 16);
+                        done = true;
+                    }
+                    g_free(fp);
+                }
+                if (!done) {
+                    GtkIconTheme *theme = gtk_icon_theme_get_for_display(gtk_widget_get_display(item->icon_img));
+                    gtk_icon_theme_add_search_path(theme, dir);
+                    done = set_icon_from_name(item, theme, item->pending_icon);
+                }
+            }
+        }
+        if (inner) g_variant_unref(inner);
+        g_variant_unref(r);
+    }
+    if (!done) fetch_pixmap(item);
+}
+
+static void on_icon_name_ready(GObject *src, GAsyncResult *res, gpointer data) {
+    TrayItem *item = data;
+    GError *err = NULL;
+    GVariant *r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &err);
+    if (err) {
+        bool cancelled = g_error_matches(err, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+        g_error_free(err);
+        if (!cancelled) fetch_pixmap(item);
+        return;
+    }
+    if (!item->cancel || g_cancellable_is_cancelled(item->cancel)) {
+        if (r) g_variant_unref(r);
+        return;
+    }
+    char *missing = NULL;
     if (r) {
         GVariant *inner = NULL;
         g_variant_get(r, "(v)", &inner);
         if (inner && g_variant_is_of_type(inner, G_VARIANT_TYPE_STRING)) {
             const char *name = g_variant_get_string(inner, NULL);
-            // a missing name draws nothing so try symbolic then the pixmap
             GtkIconTheme *theme = gtk_icon_theme_get_for_display(gtk_widget_get_display(item->icon_img));
-            char *sym = name && *name ? g_strconcat(name, "-symbolic", NULL) : NULL;
-            const char *use = !sym ? NULL
-                : gtk_icon_theme_has_icon(theme, name) ? name
-                : gtk_icon_theme_has_icon(theme, sym) ? sym : NULL;
-            if (use) {
-                gtk_image_set_from_icon_name(GTK_IMAGE(item->icon_img), use);
-                g_free(sym);
-                gtk_image_set_pixel_size(GTK_IMAGE(item->icon_img), 16);
+            if (set_icon_from_name(item, theme, name)) {
                 g_variant_unref(inner);
                 g_variant_unref(r);
                 return;
             }
-            g_free(sym);
+            if (name && *name) missing = g_strdup(name);
         }
         if (inner) g_variant_unref(inner);
         g_variant_unref(r);
     }
 
-    // no usable name so fall back to IconPixmap
-    if (!g_cancellable_is_cancelled(item->cancel))
+    if (missing) {
+        g_free(item->pending_icon);
+        item->pending_icon = missing;
         g_dbus_connection_call(item->bus,
             item->service, item->sni_path, DBUS_PROP, "Get",
-            g_variant_new("(ss)", SNI_IFACE, "IconPixmap"),
+            g_variant_new("(ss)", SNI_IFACE, "IconThemePath"),
             G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, 500, item->cancel,
-            on_icon_pixmap_ready, item);
+            on_theme_path_ready, item);
+        return;
+    }
+
+    fetch_pixmap(item);
 }
 
 static void refresh_icon(TrayItem *item) {
