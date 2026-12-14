@@ -132,6 +132,8 @@ int main(int argc, char *argv[]) {
     snprintf(gtk_src_file, sizeof(gtk_src_file), "%s/obwl/gtk-settings.ini", data_dir);
     snprintf(gtk_dst_file, sizeof(gtk_dst_file), "%s/settings.ini", gtk_dst);
     copy_file(gtk_src_file, gtk_dst_file);
+    // the settings portal overrides settings.ini and its automatic mode skips hinting on 1x screens
+    system("gsettings set org.gnome.desktop.interface font-rendering manual 2>/dev/null");
 
     // run fc-cache to apply the new fontconfig
     printf("obwl-init-config: rebuilding font cache...\n");

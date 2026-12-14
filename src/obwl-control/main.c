@@ -69,8 +69,8 @@ static const char CONTROL_CSS[] =
     "  border-radius: 8px;"
     "  padding: 4px 2px;"
     "}"
-    ".ctrl-card .heading { font-size: 14px; font-weight: 500; }"
-    ".ctrl-card .caption, .ctrl-card label.dim-label, .ctrl-card dropdown { font-size: 13px; }"
+    ".ctrl-card .heading { font-size: 1rem; font-weight: 500; }"
+    ".ctrl-card .caption, .ctrl-card label.dim-label, .ctrl-card dropdown { font-size: 0.93rem; }"
     // some themes frame flat buttons and the circle already shows state
     ".ctrl-action, .ctrl-action:hover, .ctrl-action:checked, .ctrl-action:focus {"
     "  background: none; box-shadow: none; border-color: transparent; outline: none;"

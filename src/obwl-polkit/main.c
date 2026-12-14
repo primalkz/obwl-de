@@ -15,11 +15,11 @@
 
 static const char POLKIT_CSS[] =
     ".polkit-message {"
-    "  font-size: 13px;"
+    "  font-size: 0.93rem;"
     "  font-weight: 600;"
     "}"
     ".polkit-action {"
-    "  font-size: 11px;"
+    "  font-size: 0.79rem;"
     "  opacity: 0.50;"
     "}"
     ".polkit-entry {"
@@ -31,7 +31,7 @@ static const char POLKIT_CSS[] =
     "}"
     ".polkit-error {"
     "  color: @error_color;"
-    "  font-size: 12px;"
+    "  font-size: 0.86rem;"
     "  font-weight: 500;"
     "}";
 

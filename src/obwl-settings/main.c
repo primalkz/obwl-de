@@ -25,14 +25,14 @@
  * it borrows the glass language from the control center and launcher so it
  * doesn't read as a plain GTK app. @theme_* vars and GTK4 valid css only */
 static const char SETTINGS_CSS[] =
-    ".title-2 { font-weight: 800; font-size: 20px; }"
-    ".heading { font-weight: 700; font-size: 14px; color: alpha(@theme_fg_color, 0.90); }"
+    ".title-2 { font-weight: 800; font-size: 1.43rem; }"
+    ".heading { font-weight: 700; font-size: 1rem; color: alpha(@theme_fg_color, 0.90); }"
     // the gtk theme owns sidebar and list surfaces so keep only app layout here
     ".home-hero { border-radius: 14px; }"
     ".nav-sep { margin: 6px 16px; background-color: alpha(@theme_fg_color, 0.08); }"
     ".dim-label {"
     "  opacity: 0.72;"
-    "  font-size: 12px;"
+    "  font-size: 0.86rem;"
     "}"
     ;
 
@@ -223,9 +223,18 @@ static void write_gsetting(const char *key, const char *value) {
     GSettingsSchema *schema = g_settings_schema_source_lookup(
         g_settings_schema_source_get_default(), "org.gnome.desktop.interface", true);
     if (!schema) return;
+    bool manual = g_settings_schema_has_key(schema, "font-rendering");
     g_settings_schema_unref(schema);
 
     GSettings *gs = g_settings_new("org.gnome.desktop.interface");
+    if (g_str_has_prefix(key, "gtk-xft-") && manual)
+        g_settings_set_string(gs, "font-rendering", "manual");
+    if (strcmp(key, "gtk-xft-hintstyle") == 0)
+        g_settings_set_string(gs, "font-hinting", value + 4);
+    if (strcmp(key, "gtk-xft-rgba") == 0)
+        g_settings_set_string(gs, "font-antialiasing", strcmp(value, "rgb") ? "grayscale" : "rgba");
+    if (strcmp(key, "gtk-xft-antialias") == 0 && !atoi(value))
+        g_settings_set_string(gs, "font-antialiasing", "none");
     for (guint i = 0; i < G_N_ELEMENTS(map); i++)
         if (strcmp(key, map[i][0]) == 0) g_settings_set_string(gs, map[i][1], value);
     if (strcmp(key, "gtk-cursor-theme-size") == 0)
@@ -1119,8 +1128,8 @@ static void on_aa_changed(GtkDropDown *dd, GParamSpec *p, gpointer data) {
     (void)p; (void)data;
     guint sel = gtk_drop_down_get_selected(dd);
     if (sel >= 3) return;
-    write_gtk_setting("gtk-xft-antialias", sel == 0 ? "0" : "1");
     write_gtk_setting("gtk-xft-rgba",      sel == 2 ? "rgb" : "none");
+    write_gtk_setting("gtk-xft-antialias", sel == 0 ? "0" : "1");
 }
 
 static void on_dpi_changed(GtkSpinButton *spin, gpointer data) {
